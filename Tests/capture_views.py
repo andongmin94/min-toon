@@ -5,10 +5,9 @@ Run with the full editor (UnrealEditor.exe, not -Cmd) and -ExecCmds="py <this fi
 -ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False
 so a background editor keeps rendering: real-time sky light capture only updates while the
 viewport renders, and without it shadowed areas lose all sky light.
-Shots use the level viewport piloting each camera (HighResShot). A SceneCapture2D was tried
-first and dropped: in UE 5.8 it rendered without sky light, so every shadow came out black.
-MINTOON_MAP selects the map; PNGs go to
-Tests/Project/Saved/MinToonCaptures. Images are for human review, not a pass/fail check.
+HighResShot captures each camera in the level viewport. MINTOON_MAP selects the map.
+Set MINTOON_LUMEN to 0 or 1 to compare the same scene with diffuse GI off and on.
+Review the PNGs in Tests/Project/Saved/MinToonCaptures.
 """
 import os
 import time
@@ -34,6 +33,16 @@ if not cameras:
     raise RuntimeError(f"{MAP} has no CameraActor to capture from.")
 os.makedirs(OUT, exist_ok=True)
 map_name = MAP.rsplit("/", 1)[-1]
+if "MINTOON_LUMEN" in os.environ:
+    enabled = os.environ["MINTOON_LUMEN"]
+    if enabled not in ("0", "1"):
+        raise ValueError("MINTOON_LUMEN must be 0 or 1.")
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    cvar = "r.Lumen.DiffuseIndirect.Allow"
+    unreal.SystemLibrary.execute_console_command(world, f"{cvar} {enabled}")
+    if unreal.SystemLibrary.get_console_variable_int_value(cvar) != int(enabled):
+        raise RuntimeError(f"Cannot set {cvar}={enabled}")
+    map_name += f"_GI{enabled}"
 state = {"next": time.monotonic() + WARMUP_SECONDS, "index": 0, "pending": None, "deadline": 0.0, "busy": False}
 saved = []
 

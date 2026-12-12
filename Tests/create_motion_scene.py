@@ -132,6 +132,10 @@ def create_motion_scene():
     sun = next((a for a in level if isinstance(a, unreal.DirectionalLight)), None)
     if character is None or sun is None:
         raise RuntimeError(f"{VRM_MAP} needs the VRM Character and a directional light.")
+    # Only the primary character has motion tracks. Leave the comparison model in the stills map.
+    for actor in level:
+        if actor.get_actor_label() == "Second VRM":
+            actor.set_actor_hidden_in_game(True)
 
     target_mesh = character.skeletal_mesh_component.get_skeletal_mesh_asset()
     source_mesh = unreal.load_asset(f"{MANNEQUIN}/Meshes/SKM_Manny_Simple")

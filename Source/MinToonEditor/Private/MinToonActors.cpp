@@ -13,6 +13,9 @@
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PostProcessVolume.h"
 #include "Engine/SkyLight.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/Texture2D.h"
+#include "Engine/ToonProfile.h"
 #include "Engine/Texture.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
@@ -31,7 +34,7 @@ FString AssetName(const FString& Text)
     bool bSeparator = false;
     for (TCHAR C : Text)
     {
-        if (C < 128 && FChar::IsAlnum(C))
+        if (FChar::IsAlnum(C))
         {
             if (bSeparator && !Name.IsEmpty()) Name += TEXT("_");
             Name.AppendChar(C);
@@ -39,7 +42,13 @@ FString AssetName(const FString& Text)
         }
         else bSeparator = true;
     }
-    return Name.IsEmpty() ? TEXT("Slot") : Name.Left(48);
+    // Preserve distinct actor folders even for labels that sanitize to the same ASCII name.
+    if (Name.IsEmpty() || Name.Len() > 48 || Text.Len() != Name.Len())
+    {
+        const FString Stem = Name.IsEmpty() ? TEXT("Slot") : Name.Left(39);
+        return FString::Printf(TEXT("%s_%08X"), *Stem, FCrc::StrCrc32(*Text));
+    }
+    return Name;
 }
 
 FString SlotPart(const FString& Slot)
@@ -68,6 +77,28 @@ FName Pick(const TArray<FName>& Names, std::initializer_list<const TCHAR*> Hints
     return NAME_None;
 }
 
+bool IsFaceSkin(const FString& Name)
+{
+    if (!Name.Contains(TEXT("Face"))) return false;
+    for (const TCHAR* Detail : {TEXT("Eye"), TEXT("Brow"), TEXT("Mouth"), TEXT("Lash"), TEXT("Calvarium"), TEXT("Teeth"), TEXT("Tongue")})
+        if (Name.Contains(Detail)) return false;
+    return true;
+}
+
+bool IsTransparent(const UMaterialInterface* Source)
+{
+    if (!Source) return false;
+    const auto Blend = Source->GetBlendMode();
+    return Blend == BLEND_Translucent || Blend == BLEND_TranslucentColoredTransmittance || Blend == BLEND_AlphaComposite;
+}
+
+void CopyClip(UMaterialInterface* Source, MIC* Target)
+{
+    auto& Overrides = Target->BasePropertyOverrides;
+    Overrides.bOverride_OpacityMaskClipValue = true;
+    Overrides.OpacityMaskClipValue = Source->GetOpacityMaskClipValue();
+}
+
 void CopyLook(UMaterialInterface* Source, MIC* Target)
 {
     TArray<FName> Names;
@@ -88,18 +119,23 @@ void CopyLook(UMaterialInterface* Source, MIC* Target)
     Names.Reset();
     MEL::GetVectorParameterNames(Source, Names);
     const FName TintName = Pick(Names, {TEXT("mtoon_Color"), TEXT("gltf_basecolor"), TEXT("BaseColor"), TEXT("Color"), TEXT("Tint")});
-    FLinearColor Tint;
-    if (!TintName.IsNone() && Source->GetVectorParameterValue(TintName, Tint))
-    {
-        Tint.A = 1.f;
-        MEL::SetMaterialInstanceVectorParameterValue(Target, "BaseColor", Tint);
-    }
+    FLinearColor Tint = FLinearColor::White;
+    const bool bTint = !TintName.IsNone() && Source->GetVectorParameterValue(TintName, Tint);
     auto& Overrides = Target->BasePropertyOverrides;
-    if (Source->GetBlendMode() != BLEND_Opaque)
+    if (IsTransparent(Source))
+    {
+        float Opacity = 1.f;
+        Source->GetScalarParameterValue(FName("Opacity"), Opacity);
+        MEL::SetMaterialInstanceScalarParameterValue(Target, "Opacity", FMath::Clamp(Opacity * Tint.A, 0.f, 1.f));
+        Tint.A = 1.f; // The opacity parameter now contains the source alpha.
+    }
+    else if (Source->GetBlendMode() == BLEND_Masked)
     {
         Overrides.bOverride_BlendMode = true;
         Overrides.BlendMode = BLEND_Masked;
+        CopyClip(Source, Target);
     }
+    if (bTint) MEL::SetMaterialInstanceVectorParameterValue(Target, "BaseColor", Tint);
     if (Source->IsTwoSided())
     {
         Overrides.bOverride_TwoSided = true;
@@ -124,20 +160,38 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
     const FString Folder = Root / TEXT("Instances") / AssetName(Actor->GetActorLabel());
     auto* EditorAssets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
     TArray<UObject*> Created;
-    auto InstanceFor = [&](const FString& Name, const FString& Key, UMaterialInterface* Source, bool bHull) -> MIC*
+    auto InstanceFor = [&](const FString& Name, const FString& Key, UMaterialInterface* Source,
+                           bool bHull, const FString& Style, UTexture2D* Mask = nullptr) -> MIC*
     {
         const FString Path = Folder / Name;
         if (EditorAssets->DoesAssetExist(Path))
         {
             MIC* Existing = Cast<MIC>(EditorAssets->LoadAsset(Path));
-            if (!Existing) Error = TEXT("Expected a material instance at ") + Path;
+            if (!Existing || Existing->Parent != Library[Key])
+            {
+                Error = TEXT("A different material already exists at ") + Path + TEXT(". Use a new actor label or asset root.");
+                return nullptr;
+            }
             return Existing;
         }
+        // Undo restores the component's old bindings. The saved packages must remain valid.
+        TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
         MIC* Instance = MinToon::CreateInstance(Folder, Name, CastChecked<UMaterialInterface>(Library[Key]));
         if (!Instance) { Error = TEXT("Cannot create ") + Path; return nullptr; }
         if (!bHull && Source) CopyLook(Source, Instance);
+        if (Key == TEXT("M_Translucent"))
+        {
+            MEL::SetMaterialInstanceToonProfileParameterValue(Instance, "ToonProfile",
+                CastChecked<UToonProfile>(Library[TEXT("TP_") + Style]));
+        }
+        if (Mask)
+        {
+            MEL::SetMaterialInstanceTextureParameterValue(Instance, "FaceSDF", Mask);
+            MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowStrength", 1.f);
+        }
         if (bHull && Source->GetBlendMode() == BLEND_Masked)
         {
+            CopyClip(Source, Instance);
             UTexture* Texture = nullptr;
             if (Source->GetTextureParameterValue(FName("BaseColorTexture"), Texture) && Texture)
                 MEL::SetMaterialInstanceTextureParameterValue(Instance, "BaseColorTexture", Texture);
@@ -157,12 +211,45 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
             const FString Slot = Slots.IsValidIndex(I) ? Slots[I].ToString() : FString::Printf(TEXT("Slot%d"), I);
             const FString Style = !Part.IsEmpty() ? Part : Mesh->IsA<USkeletalMeshComponent>() ? SlotPart(Slot) : TEXT("Background");
             const FString Name = FString::Printf(TEXT("MI_%s_%02d_%s"), *AssetName(Mesh->GetName()), I, *AssetName(Slot));
-            MIC* Material = InstanceFor(Name, TEXT("M_") + Style, Materials[I], false);
+            const bool bTransparent = IsTransparent(Materials[I]);
+            UTexture2D* Mask = nullptr;
+            if (!bTransparent && Style == TEXT("Face") && (IsFaceSkin(Slot) || (!Part.IsEmpty() && Materials.Num() == 1)))
+            {
+                if (auto* Skinned = Cast<USkeletalMeshComponent>(Mesh))
+                {
+                    if (const USkeletalMesh* Asset = Skinned->GetSkeletalMeshAsset())
+                    {
+                        const FString MaskFolder = Root / TEXT("FaceSDF");
+                        const FString MaskName = FString::Printf(TEXT("T_FaceSDF_%s_%08X_%02d"),
+                            *AssetName(Asset->GetName()), FCrc::StrCrc32(*Asset->GetPathName()), I);
+                        const FString Path = MaskFolder / MaskName;
+                        if (EditorAssets->DoesAssetExist(Path))
+                        {
+                            Mask = Cast<UTexture2D>(EditorAssets->LoadAsset(Path));
+                            if (!Mask) { Error = TEXT("Expected a face mask at ") + Path; return {}; }
+                        }
+                        else
+                        {
+                            TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+                            Mask = MinToon::CreateFaceMask(MaskFolder, MaskName, Asset, I, Error);
+                            if (!Mask || !MinToon::Save({Mask}, Error)) return {};
+                        }
+                    }
+                }
+            }
+            const FString Key = bTransparent ? TEXT("M_Translucent") : TEXT("M_") + Style;
+            MIC* Material = InstanceFor(Name, Key, Materials[I], false, Style, Mask);
             if (!Material) return {};
             Mesh->SetMaterial(I, Material);
             if (bOutline)
             {
-                MIC* Outline = InstanceFor(Name + TEXT("_Outline"), TEXT("MI_Outline_") + Style, Material, true);
+                // A masked back-face hull would show through glass. Keep the slot indices aligned.
+                if (bTransparent)
+                {
+                    Overlays.Add(nullptr);
+                    continue;
+                }
+                MIC* Outline = InstanceFor(Name + TEXT("_Outline"), TEXT("MI_Outline_") + Style, Material, true, Style);
                 if (!Outline) return {};
                 Overlays.Add(Outline);
             }
@@ -206,10 +293,12 @@ FString UMinToonLibrary::ApplyLightingPreset()
     Key->Modify();
     Key->SetMobility(EComponentMobility::Movable);
     Key->SetAtmosphereSunLight(true);
+    Key->SetLightSourceAngle(0.35f);
     Key->SetLightColor(FLinearColor(1.f,0.95f,0.88f));
     Fill->Modify();
     Fill->SetMobility(EComponentMobility::Movable);
     Fill->SetRealTimeCapture(true);
+    Fill->SetIntensity(1.35f);
     Fill->SetLightColor(FLinearColor(0.85f,0.9f,1.f));
     Haze->Modify();
     Haze->SetFogDensity(0.02f);

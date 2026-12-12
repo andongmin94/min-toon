@@ -2,7 +2,7 @@
 
 Requires the VRM4U plugin in Tests/Project/Plugins (not part of MinToon) and the
 MINTOON_VRM environment variable pointing at a .vrm file. Content goes to /Game/MinToonVRM.
-This builds a scene for visual review; it is not a test result on its own.
+MINTOON_SECOND_VRM adds a second model with an independent set of instances.
 """
 import os
 
@@ -44,10 +44,66 @@ def _spawn(actors, actor_class, label, location, rotation=None):
     return actor
 
 
-def create_vrm_scene(vrm_path: str):
+def _import_model(vrm_path, folder):
+    imported = unreal.VrmImporterBPFunctionLibrary.import_vrm_file_with_options(
+        vrm_path, folder + "/VRM_Character", unreal.ImportOptionData())
+    mesh = imported.get_editor_property("skeletal_mesh") if imported else None
+    if mesh is None:
+        raise RuntimeError(f"VRM4U did not produce a skeletal mesh for {vrm_path}. Inspect the Output Log.")
+    pose = imported.get_editor_property("pose_face")
+    if pose:
+        error = unreal.MinToonLibrary.refresh_face_pose(pose)
+        if error:
+            raise RuntimeError(str(error))
+        unreal.log(f"MinToon: verified face pose {pose.get_name()} against its source animation.")
+    if not unreal.EditorAssetLibrary.save_directory(folder, only_if_is_dirty=False, recursive=True):
+        raise RuntimeError("Could not save the imported VRM assets.")
+    return mesh
+
+
+def _character(actors, mesh, label, x):
+    character = _spawn(actors, unreal.SkeletalMeshActor, label, (x, 0, 0))
+    comp = character.skeletal_mesh_component
+    comp.set_skeletal_mesh_asset(mesh)
+    source = [comp.get_material(i) for i in range(comp.get_num_materials())]
+    stylize_actor(character, STYLE_ROOT)
+    outlines = comp.get_editor_property("material_slots_overlay_material")
+    masks = transparent = 0
+    for i, original in enumerate(source):
+        instance = comp.get_material(i)
+        if original and original.get_blend_mode() == unreal.BlendMode.BLEND_TRANSLUCENT:
+            if instance.get_blend_mode() != unreal.BlendMode.BLEND_TRANSLUCENT or (i < len(outlines) and outlines[i]):
+                raise RuntimeError(f"{label} slot {i} lost transparency or has an opaque outline.")
+            transparent += 1
+        if instance.get_base_material().get_name() == "M_MinToon_Face":
+            if LIB.get_material_instance_scalar_parameter_value(instance, "FaceShadowStrength") > 0:
+                field = LIB.get_material_instance_texture_parameter_value(instance, "FaceSDF")
+                if not field or field.get_editor_property("srgb") or field.get_name() == "T_MinToon_FaceSDF":
+                    raise RuntimeError(f"{label} slot {i} has no baked face mask.")
+                masks += 1
+    unreal.log(f"MinToon: {label} slots={len(source)}, translucent={transparent}, face maps={masks}.")
+    return character
+
+
+def _portrait(actors, label, character):
+    comp = character.skeletal_mesh_component
+    head = next((comp.get_bone_name(i) for i in range(comp.get_num_bones())
+                 if str(comp.get_bone_name(i)).lower().endswith("head")), None)
+    if head is None:
+        return
+    target = comp.get_socket_location(head) + unreal.Vector(0, 0, 7)
+    position = target + unreal.Vector(0, 90, 0)
+    camera = _spawn(actors, unreal.CameraActor, label, (position.x, position.y, position.z),
+                    unreal.MathLibrary.find_look_at_rotation(position, target))
+    camera.camera_component.set_field_of_view(40)
+
+
+def create_vrm_scene(vrm_path: str, second_path: str = ""):
     check_renderer()
     if not os.path.isfile(vrm_path):
         raise FileNotFoundError(f"VRM file not found: {vrm_path}")
+    if second_path and not os.path.isfile(second_path):
+        raise FileNotFoundError(f"Second VRM not found: {second_path}")
     if not hasattr(unreal, "VrmImporterBPFunctionLibrary"):
         raise RuntimeError("VRM4U is not loaded. Install it in Tests/Project/Plugins and restart.")
     if unreal.EditorAssetLibrary.does_directory_exist(ROOT):
@@ -60,25 +116,16 @@ def create_vrm_scene(vrm_path: str):
     if world is None:
         raise RuntimeError("New map creation was cancelled or failed.")
 
-    imported = unreal.VrmImporterBPFunctionLibrary.import_vrm_file_with_options(
-        vrm_path, ROOT + "/Model/VRM_Character", unreal.ImportOptionData())
-    mesh = imported.get_editor_property("skeletal_mesh") if imported else None
-    if mesh is None:
-        raise RuntimeError(f"VRM4U did not produce a skeletal mesh for {vrm_path}. Inspect the Output Log.")
-
-    pose = imported.get_editor_property("pose_face")
-    if pose:
-        error = unreal.MinToonLibrary.refresh_face_pose(pose)
-        if error:
-            raise RuntimeError(str(error))
-        unreal.log(f"MinToon: verified face pose {pose.get_name()} against its source animation.")
-
+    mesh = _import_model(vrm_path, ROOT + "/Model")
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     # The motion map inherits this start. Keep the default pawn away from the character.
     _spawn(actors, unreal.PlayerStart, "Player Start", (0, 3500, 100))
-    character = _spawn(actors, unreal.SkeletalMeshActor, "VRM Character", (0, 0, 0))
-    character.skeletal_mesh_component.set_skeletal_mesh_asset(mesh)
-    stylize_actor(character, STYLE_ROOT)
+    character = _character(actors, mesh, "VRM Character", 0)
+    _portrait(actors, "Camera Portrait", character)
+    if second_path:
+        second = _import_model(second_path, ROOT + "/SecondModel")
+        other = _character(actors, second, "Second VRM", -210)
+        _portrait(actors, "Camera Second Portrait", other)
 
     for label, shape, location, scale, tint in SET_PIECES:
         actor = _spawn(actors, unreal.StaticMeshActor, label, location)
@@ -103,8 +150,6 @@ def create_vrm_scene(vrm_path: str):
         if label == "Camera Wide":
             camera.set_editor_property("auto_activate_for_player", unreal.AutoReceiveInput.PLAYER0)
 
-    if not unreal.EditorAssetLibrary.save_directory(ROOT + "/Model", only_if_is_dirty=False, recursive=True):
-        raise RuntimeError("Could not save the imported VRM assets.")
     if not loading.save_map(world, MAP_PATH):
         raise RuntimeError(f"Could not save {MAP_PATH}.")
     unreal.log(f"MinToon: created {MAP_PATH}. Review it visually; scene creation alone is not validation.")
@@ -112,4 +157,4 @@ def create_vrm_scene(vrm_path: str):
 
 
 if __name__ == "__main__":
-    create_vrm_scene(os.environ.get("MINTOON_VRM", ""))
+    create_vrm_scene(os.environ.get("MINTOON_VRM", ""), os.environ.get("MINTOON_SECOND_VRM", ""))

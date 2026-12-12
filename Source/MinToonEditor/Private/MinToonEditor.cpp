@@ -2,6 +2,7 @@
 
 #include "Components/MeshComponent.h"
 #include "Editor.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "ScopedTransaction.h"
 #include "Subsystems/EditorActorSubsystem.h"

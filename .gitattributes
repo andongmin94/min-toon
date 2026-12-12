@@ -1,8 +1,13 @@
 * text=auto
 *.py text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.cs text eol=lf
+*.ps1 text eol=lf
 *.md text eol=lf
 *.uplugin text eol=lf
 *.uproject text eol=lf
 *.ini text eol=lf
+Tests/VRM4U-5.9.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
 *.uasset binary
 *.umap binary

@@ -1,0 +1,454 @@
+VRM4U_5_9_20261211.zip - local UE 5.9 fixes for the MinToon validation project
+VRM4U Copyright (c) 2021-2026 Haruyoshi Yamamoto (MIT)
+https://github.com/ruyo/VRM4U/releases/tag/v1.2026.12.11
+
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4UImporter/Private/VRM4UImporterFactory.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4UImporter/Private/VRM4UImporterFactory.cpp
+@@ -463,4 +463,9 @@
+ 		importOption.SetVrmOption(nullptr);
+ 
++		// The import destination can be an empty staging package when assets are split.
++		if (mret) {
++			mret->Package = mret->GetPackage();
++		}
++
+ 		if (GEditor) {
+ 			GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostImport(this, mret);
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4URender/Private/VRM4URender.h
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4URender/Private/VRM4URender.h
+@@ -64,5 +64,4 @@
+ 
+ public:
+-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "VRM4U")
+ 	TMap<TObjectPtr<UTextureRenderTarget2D>, TEnumAsByte<EVRM4U_CaptureSource> > CaptureList;
+ 
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4URender/Private/VrmSceneViewExtension.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4URender/Private/VrmSceneViewExtension.cpp
+@@ -208,5 +208,4 @@
+ 		RDG_EVENT_SCOPE_STAT(GraphBuilder, VRM4U, "VRM4U::Copy");
+ #endif
+-		RDG_GPU_STAT_SCOPE(GraphBuilder, VRM4U);
+ 		SCOPED_NAMED_EVENT(VRM4U, FColor::Emerald);
+ 
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4U/Public/VrmAssetListObject.h
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4U/Public/VrmAssetListObject.h
+@@ -257,5 +257,5 @@
+ 
+ 
+-	virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
++	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+ 	// Import data for this 
+ 	void WaitUntilAsyncPropertyReleased() const;
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4U/Private/VrmAssetListObject.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4U/Private/VrmAssetListObject.cpp
+@@ -3,4 +3,5 @@
+ 
+ #include "VrmAssetListObject.h"
++#include "UObject/AssetRegistryTagsContext.h"
+ #include "EditorFramework/AssetImportData.h"
+ //#include "LoaderBPFunctionLibrary.h"
+@@ -70,13 +71,13 @@
+ 
+ #if WITH_EDITOR
+-void UVrmAssetListObject::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
++void UVrmAssetListObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
+ {
+ 	if (AssetImportData)
+ 	{
+-		OutTags.Add(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
++		Context.AddTag(FAssetRegistryTag(SourceFileTagName(), AssetImportData->GetSourceData().ToJson(), FAssetRegistryTag::TT_Hidden));
+ 
+-		OutTags.Add(FAssetRegistryTag("VRM4U", SourceFileTagName().ToString(), FAssetRegistryTag::TT_Hidden));
++		Context.AddTag(FAssetRegistryTag("VRM4U", SourceFileTagName().ToString(), FAssetRegistryTag::TT_Hidden));
+ 	}
+-	Super::GetAssetRegistryTags(OutTags);
++	Super::GetAssetRegistryTags(Context);
+ }
+ 
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4U/Private/RigUnit_VrmDynamicHierarchy.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4U/Private/RigUnit_VrmDynamicHierarchy.cpp
+@@ -37,6 +37,6 @@
+ 	//Controller->
+ 
+-	TArray<FRigControlElement*> controlList = ExecuteContext.Hierarchy->GetControls();
+-	TArray<FRigNullElement*> nullList = ExecuteContext.Hierarchy->GetNulls();
++	TArray<FRigControlElement*> controlList = ExecuteContext.Hierarchy->GetControlElements();
++	TArray<FRigNullElement*> nullList = ExecuteContext.Hierarchy->GetNullElements();
+ 	//contollerList[0]->GetNameString();
+ 
+@@ -129,5 +129,5 @@
+ 	//Controller->
+ 
+-	TArray<FRigControlElement*> controllerList = ExecuteContext.Hierarchy->GetControls();
++	TArray<FRigControlElement*> controllerList = ExecuteContext.Hierarchy->GetControlElements();
+ 	//contollerList[0]->GetNameString();
+ 
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertMorphTarget.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertMorphTarget.cpp
+@@ -408,121 +408,4 @@
+ 	FMeshDescription* MeshDescription = sk->GetMeshDescription(0);
+ 
+-	// MeshDescriptionがnullの場合は、LODImportedDataから作成
+-	if (!MeshDescription)
+-	{
+-		FSkeletalMeshImportData RawMesh;
+-		sk->LoadLODImportedData(0, RawMesh);
+-
+-		// ImportedDataからMeshDescriptionを作成
+-		FMeshDescription TempMeshDescription;
+-		FSkeletalMeshAttributes MeshAttributes(TempMeshDescription);
+-		MeshAttributes.Register();
+-
+-		// 頂点位置の追加
+-		TVertexAttributesRef<FVector3f> VertexPositions = MeshAttributes.GetVertexPositions();
+-		for (int32 i = 0; i < RawMesh.Points.Num(); ++i)
+-		{
+-			FVertexID VertexID = TempMeshDescription.CreateVertex();
+-			VertexPositions[VertexID] = FVector3f(RawMesh.Points[i]);
+-		}
+-
+-		// 面とウェッジの追加
+-		TMap<int32, FPolygonGroupID> MaterialIndexToPolygonGroupID;
+-		for (int32 FaceIndex = 0; FaceIndex < RawMesh.Faces.Num(); ++FaceIndex)
+-		{
+-			const SkeletalMeshImportData::FTriangle& Face = RawMesh.Faces[FaceIndex];
+-
+-			// ポリゴングループの取得または作成
+-			FPolygonGroupID PolygonGroupID;
+-			if (!MaterialIndexToPolygonGroupID.Contains(Face.MatIndex))
+-			{
+-				PolygonGroupID = TempMeshDescription.CreatePolygonGroup();
+-				MaterialIndexToPolygonGroupID.Add(Face.MatIndex, PolygonGroupID);
+-			}
+-			else
+-			{
+-				PolygonGroupID = MaterialIndexToPolygonGroupID[Face.MatIndex];
+-			}
+-
+-			// 三角形の頂点インデックス
+-			TArray<FVertexInstanceID> VertexInstanceIDs;
+-			VertexInstanceIDs.SetNum(3);
+-
+-			for (int32 CornerIndex = 0; CornerIndex < 3; ++CornerIndex)
+-			{
+-				int32 WedgeIndex = FaceIndex * 3 + CornerIndex;
+-				const SkeletalMeshImportData::FVertex& Wedge = RawMesh.Wedges[Face.WedgeIndex[CornerIndex]];
+-
+-				FVertexInstanceID VertexInstanceID = TempMeshDescription.CreateVertexInstance(FVertexID(Wedge.VertexIndex));
+-				VertexInstanceIDs[CornerIndex] = VertexInstanceID;
+-
+-				// UVの設定
+-				TVertexInstanceAttributesRef<FVector2f> UVs = MeshAttributes.GetVertexInstanceUVs();
+-				UVs.Set(VertexInstanceID, 0, FVector2f(Wedge.UVs[0]));
+-
+-				// 法線の設定
+-				TVertexInstanceAttributesRef<FVector3f> Normals = MeshAttributes.GetVertexInstanceNormals();
+-				Normals[VertexInstanceID] = FVector3f(Face.TangentZ[CornerIndex]);
+-
+-				// 接線の設定
+-				TVertexInstanceAttributesRef<FVector3f> Tangents = MeshAttributes.GetVertexInstanceTangents();
+-				Tangents[VertexInstanceID] = FVector3f(Face.TangentX[CornerIndex]);
+-
+-				// バイノーマルの設定
+-				TVertexInstanceAttributesRef<float> BinormalSigns = MeshAttributes.GetVertexInstanceBinormalSigns();
+-				BinormalSigns[VertexInstanceID] = GetBasisDeterminantSign(
+-					FVector(Face.TangentX[CornerIndex].GetSafeNormal()), 
+-					FVector(Face.TangentY[CornerIndex].GetSafeNormal()), 
+-					FVector(Face.TangentZ[CornerIndex].GetSafeNormal())
+-				);
+-			}
+-
+-			// ポリゴンの作成
+-			TempMeshDescription.CreatePolygon(PolygonGroupID, VertexInstanceIDs);
+-		}
+-
+-		// スキニング情報の追加
+-		// UE5.8ではスキニング情報はVertexに紐付く
+-		FSkinWeightsVertexAttributesRef VertexSkinWeights = MeshAttributes.GetVertexSkinWeights();
+-
+-		// インフルエンスをVertexIDごとにグループ化
+-		TMap<int32, TArray<SkeletalMeshImportData::FRawBoneInfluence>> VertexInfluences;
+-		for (const SkeletalMeshImportData::FRawBoneInfluence& Influence : RawMesh.Influences)
+-		{
+-			VertexInfluences.FindOrAdd(Influence.VertexIndex).Add(Influence);
+-		}
+-
+-		// 各頂点のスキニング情報を設定
+-		for (const auto& Pair : VertexInfluences)
+-		{
+-			FVertexID VertexID(Pair.Key);
+-			if (TempMeshDescription.IsVertexValid(VertexID))
+-			{
+-				const TArray<SkeletalMeshImportData::FRawBoneInfluence>& Influences = Pair.Value;
+-
+-				// インフルエンスをウェイトでソート（降順）
+-				TArray<SkeletalMeshImportData::FRawBoneInfluence> SortedInfluences = Influences;
+-				SortedInfluences.Sort([](const SkeletalMeshImportData::FRawBoneInfluence& A, const SkeletalMeshImportData::FRawBoneInfluence& B) {
+-					return A.Weight > B.Weight;
+-				});
+-
+-				// 最大4つのインフルエンスを設定
+-				TArray<UE::AnimationCore::FBoneWeight> BoneWeightArray;
+-				for (int32 i = 0; i < FMath::Min(SortedInfluences.Num(), 4); ++i)
+-				{
+-					BoneWeightArray.Add(UE::AnimationCore::FBoneWeight(SortedInfluences[i].BoneIndex, SortedInfluences[i].Weight));
+-				}
+-				VertexSkinWeights.Set(VertexID, TArrayView<const UE::AnimationCore::FBoneWeight>(BoneWeightArray));
+-			}
+-		}
+-
+-		// 基本メッシュデータをMeshDescriptionに変換
+-		sk->CreateMeshDescription(0, MoveTemp(TempMeshDescription));
+-		sk->CommitMeshDescription(0);
+-
+-		// 再度取得
+-		MeshDescription = sk->GetMeshDescription(0);
+-	}
+-
+ 	if (MeshDescription)
+ 	{
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertModel.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertModel.cpp
+@@ -721,5 +721,5 @@
+ 
+ 				if (Options::Get().IsForceOverride()) {
+-					a->Rename(*(FString(TEXT("need_reload_sk_VRM"))+FString::FromInt(ccc)), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_ForceNoResetLoaders);
++					a->Rename(*(FString(TEXT("need_reload_sk_VRM"))+FString::FromInt(ccc)), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+ 				} else {
+ 					bReimportMode = true;
+@@ -796,5 +796,5 @@
+ 						a->ClearFlags(EObjectFlags::RF_Standalone);
+ 						a->SetFlags(EObjectFlags::RF_Public | RF_Transient);
+-						a->Rename(*(FString(TEXT("need_reload_k_VRM")) + FString::FromInt(0)), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_ForceNoResetLoaders);
++						a->Rename(*(FString(TEXT("need_reload_k_VRM")) + FString::FromInt(0)), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+ 						a->ConditionalBeginDestroy();
+ 					} else {
+@@ -1483,4 +1483,16 @@
+ 				}// mobile remap
+ 
++				// Rigid primitives have no skin weights. Bind them to their node in both buffers.
++				if (aiM->mNumBones == 0) {
++					const aiNode* Node = GetNodeFromMeshID(meshID, aiData);
++					const int32 Bone = Node ? VRMGetRefSkeleton(sk).FindBoneIndex(UTF8_TO_TCHAR(Node->mName.C_Str())) : INDEX_NONE;
++					const int32 BoneIndex = bonemap.AddUnique(Bone == INDEX_NONE ? 0 : Bone);
++					AllActiveBones.AddUnique(bonemap[BoneIndex]);
++					for (int32 i = 0; i < meshWeight.Num(); ++i) {
++						meshWeight[i].InfluenceBones[0] = Weight[currentVertex + i].InfluenceBones[0] = BoneIndex;
++						meshWeight[i].InfluenceWeights[0] = Weight[currentVertex + i].InfluenceWeights[0] = VRM4U_MaxBoneWeight;
++					}
++				}
++
+ 				// normalize weight
+ 				for (auto& w : meshWeight) {
+@@ -2528,7 +2540,4 @@
+ #endif
+ 
+-#if UE_VERSION_OLDER_THAN(5,3,0) || !UE_VERSION_OLDER_THAN(5,8,0)
+-		Controller.UpdateCurveNamesFromSkeleton(k, ERawCurveTrackTypes::RCT_Float);
+-#endif
+ 
+ 		//Controller.OpenBracket(LOCTEXT("VRM4U", "Importing BVH"), false);
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmLoaderUtil.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmLoaderUtil.cpp
+@@ -558,5 +558,5 @@
+ 					//	q->Materials.Empty();
+ 					//}
+-					a->Rename(NULL, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_ForceNoResetLoaders);
++					a->Rename(NULL, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+ 
+ 					break;
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertTexture.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertTexture.cpp
+@@ -530,7 +530,6 @@
+ 			if(true)
+ 			{
+-				bool bNeedsRecompile = true;
+-				UnrealMaterial->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_SkeletalMesh);
+-				UnrealMaterial->GetMaterial()->SetMaterialUsage(bNeedsRecompile, MATUSAGE_MorphTargets);
++				UnrealMaterial->GetMaterial()->SetMaterialUsage(MATUSAGE_SkeletalMesh);
++				UnrealMaterial->GetMaterial()->SetMaterialUsage(MATUSAGE_MorphTargets);
+ 			}
+ 
+@@ -1103,5 +1102,5 @@
+ 								static int ccc = 0;
+ 								++ccc;
+-								a->Rename(*(FString(TEXT("need_reload_tex_VRM"))+FString::FromInt(ccc)), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_ForceNoResetLoaders);
++								a->Rename(*(FString(TEXT("need_reload_tex_VRM"))+FString::FromInt(ccc)), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+ 
+ 								break;
+@@ -1294,5 +1293,5 @@
+ 					vrmAssetList->MaterialMergeTable[i] = j;
+ 
+-					matArray[i]->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional | REN_ForceNoResetLoaders);
++					matArray[i]->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+ 
+ 					break;
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertIKRig.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertIKRig.cpp
+@@ -29,4 +29,5 @@
+ 
+ #include "VrmRigHeader.h"
++#include "Retargeter/RetargetOps/FKChainsOp.h"
+ 
+ #if WITH_EDITOR
+@@ -601,60 +602,15 @@
+ 
+ 	void SetChainSetting() {
+-#if	UE_VERSION_OLDER_THAN(5,2,0)
+-#else
+-#if VRM4U_USE_EDITOR_RIG
+-		UIKRetargeterController* c = UIKRetargeterController::GetController(Retargeter);
+-		{
+-			auto cs = c->GetRetargetChainSettings(TEXT("Root"));
+-			cs.FK.TranslationMode = ERetargetTranslationMode::GloballyScaled;
+-			c->SetRetargetChainSettings(TEXT("Root"), cs);
+-		}
+-		{
+-			TArray<FString> table = {
+-				TEXT("FootRootIK"),
+-				TEXT("LeftFootIK"),
+-				TEXT("RightFootIK"),
+-				TEXT("HandRootIK"),
+-				TEXT("LeftHandIK"),
+-				TEXT("RightHandIK"),
++		if (auto* FK = Retargeter->GetFirstRetargetOpOfType<FIKRetargetFKChainsOp>()) {
++			static const TSet<FName> ScaledChains = {
++				TEXT("Root"), TEXT("FootRootIK"), TEXT("LeftFootIK"), TEXT("RightFootIK"),
++				TEXT("HandRootIK"), TEXT("LeftHandIK"), TEXT("RightHandIK")
+ 			};
+-			for (auto s : table) {
+-				auto cs = c->GetRetargetChainSettings(*s);
+-				cs.FK.TranslationMode = ERetargetTranslationMode::GloballyScaled;
+-				c->SetRetargetChainSettings(*s, cs);
++			for (auto& Chain : FK->Settings.ChainsToRetarget) {
++				if (ScaledChains.Contains(Chain.TargetChainName)) {
++					Chain.TranslationMode = EFKChainTranslationMode::GloballyScaled;
++				}
+ 			}
+ 		}
+-		/*
+-		{
+-			TArray<FString> table = {
+-				TEXT("LeftLeg"),
+-				TEXT("RightLeg"),
+-				TEXT("LeftArm"),
+-				TEXT("RightArm"),
+-			};
+-			for (auto s : table) {
+-				auto cs = c->GetRetargetChainSettings(*s);
+-				cs.FK.PoleVectorMatching = 1.f;
+-				c->SetRetargetChainSettings(*s, cs);
+-			}
+-		}
+-		{
+-			TArray<FString> table = {
+-				TEXT("LeftArm"),
+-				TEXT("RightArm"),
+-			};
+-			for (auto s : table) {
+-				auto cs = c->GetRetargetChainSettings(*s);
+-				cs.IK.bAffectedByIKWarping = false;
+-				c->SetRetargetChainSettings(*s, cs);
+-			}
+-		}
+-		*/
+-
+-#else
+-		auto r = Retargeter->GetChainMapByName(TEXT("Root"));
+-		r->Settings.FK.TranslationMode = ERetargetTranslationMode::GloballyScaled;
+-#endif // rig
+-#endif // 5.2
+ 	}
+ };
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4UImporter/Private/VrmAssetListThumbnailRenderer.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4UImporter/Private/VrmAssetListThumbnailRenderer.cpp
+@@ -255,5 +255,5 @@
+ 
+ 
+-			FCanvasTileItem BackgroundItem(BackgroundPosition, BackgroundSize, FLinearColor(0.258, 0.539, 0.068, 0.9f));
++			FCanvasTileItem BackgroundItem(BackgroundPosition, BackgroundSize, FLinearColor(0.258f, 0.539f, 0.068f, 0.9f));
+ 			//BackgroundItem.BlendMode = SE_BLEND_Opaque;
+ 			BackgroundItem.BlendMode = SE_BLEND_AlphaBlend;
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4UImporter/Private/VRM4UImporterModule.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4UImporter/Private/VRM4UImporterModule.cpp
+@@ -85,5 +85,5 @@
+ 			if (GIsEditor)
+ 			{
+-				FCoreDelegates::OnPostEngineInit.AddRaw(this, &FVRM4UImporterModule::OnPostEngineInit);
++				FCoreDelegates::GetOnPostEngineInit().AddRaw(this, &FVRM4UImporterModule::OnPostEngineInit);
+ 			}
+ 		}
+--- a/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertPose.cpp
++++ b/Tests/Project/Plugins/VRM4U/Source/VRM4ULoader/Private/VrmConvertPose.cpp
+@@ -331,5 +331,4 @@
+ 		PreviewDataController.ResetModel();
+ 		PreviewDataController.InitializeModel();
+-		PreviewDataController.NotifyPopulated();
+ 		PreviewDataController.SetFrameRate(FFrameRate(1, 1));
+ 		PreviewDataController.SetNumberOfFrames(PoseCount - 1);
+@@ -736,5 +735,4 @@
+ 			DataController.ResetModel();
+ 			DataController.InitializeModel();
+-			DataController.NotifyPopulated();
+ 
+ 			FFrameRate f(1, 1);
+@@ -853,5 +851,7 @@
+ #else
+ 					FAnimationCurveIdentifier id(curveName, ERawCurveTrackTypes::RCT_Float);
+-					DataController.AddCurve(id);
++					if (!DataController.GetModel()->FindFloatCurve(id)) {
++						DataController.AddCurve(id);
++					}
+ #endif
+ 
+@@ -886,5 +886,4 @@
+ #else
+ 						FAnimationCurveIdentifier CurveId(curveName, ERawCurveTrackTypes::RCT_Float);
+-						DataController.AddCurve(CurveId);
+ 						DataController.SetCurveKeys(CurveId, a.FloatCurve.GetConstRefOfKeys());
+ #endif
+@@ -959,5 +958,7 @@
+ #else
+ 						const FAnimationCurveIdentifier AddedCurveId(curveName, ERawCurveTrackTypes::RCT_Float);
+-						DataController.AddCurve(AddedCurveId);
++						if (!bFoundCurve) {
++							DataController.AddCurve(AddedCurveId);
++						}
+ #endif
+ 
+@@ -989,5 +990,4 @@
+ #else
+ 						const FAnimationCurveIdentifier CurveId(curveName, ERawCurveTrackTypes::RCT_Float);
+-						DataController.AddCurve(CurveId);
+ 						DataController.SetCurveKeys(CurveId, Curve.FloatCurve.GetConstRefOfKeys());
+ #endif
+@@ -1104,5 +1104,7 @@
+ #else
+ 						FAnimationCurveIdentifier id(curveName, ERawCurveTrackTypes::RCT_Float);
+-						DataController.AddCurve(id);
++						if (!DataController.GetModel()->FindFloatCurve(id)) {
++							DataController.AddCurve(id);
++						}
+ #endif
+ 
+--- a/Tests/Project/Plugins/VRM4U/Content/Python/vrm4u_ai/__init__.py
++++ b/Tests/Project/Plugins/VRM4U/Content/Python/vrm4u_ai/__init__.py
+@@ -1,8 +1,7 @@
+-import unreal
+-
+ from .compatibility import is_supported
+ 
+ 
+ if is_supported():
++    from _unittest_runner.unittest_runner_bridge import register_test_runner
+     from . import skills
+     from . import tests
+@@ -10,7 +9,3 @@
+ 
+     toolsets._registration.register()
+-
+-    tests._test_runner = unreal.PythonTestRunner.create(
+-        "AI.Toolsets.VRM4U",
+-        unreal.PythonTestRunnerSearchOptions(root_module=tests.__name__),
+-    )
++    register_test_runner(tests.__name__, "AI.Toolsets.VRM4U")
