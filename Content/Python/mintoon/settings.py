@@ -133,7 +133,7 @@ def safe_asset_name(text: str) -> str:
 
 
 def color_ramp_text(keys) -> str:
-    """Unreal text for FRuntimeCurveLinearColor RGB curves (verified format in UE 5.8)."""
+    """Unreal text for FRuntimeCurveLinearColor RGB curves."""
     curves = []
     for channel in range(3):
         points = ",".join(f"(Time={t:.6f},Value={rgb[channel]:.6f})" for t, rgb in keys)
@@ -165,5 +165,5 @@ def require_root(root: str) -> None:
 
 
 def require_target_version(version: str) -> None:
-    if re.match(r"^5\.8\.", version) is None:
-        raise RuntimeError(f"MinToon currently targets UE 5.8 only; running {version}.")
+    if re.match(r"^5\.9\.", version) is None:
+        raise RuntimeError(f"MinToon currently targets UE 5.9 only; running {version}.")

@@ -15,7 +15,7 @@ PYTHON_ROOT = Path(__file__).resolve().parents[1] / "Content" / "Python"
 class AssetCreationTests(unittest.TestCase):
     def setUp(self):
         self.unreal = Mock(name="unreal")
-        self.unreal.SystemLibrary.get_engine_version.return_value = "5.8.0-test"
+        self.unreal.SystemLibrary.get_engine_version.return_value = "5.9.0-test"
         self.unreal.SystemLibrary.get_console_variable_int_value.side_effect = {
             "r.Substrate": 1,
             "r.Substrate.ProjectGBufferFormat": 0,
@@ -33,7 +33,7 @@ class AssetCreationTests(unittest.TestCase):
         self.material_library = self.unreal.MaterialEditingLibrary
         self.material_library.create_material_expression.side_effect = lambda *args: Mock()
         self.material_library.get_material_expression_input_names.return_value = [
-            "Base Color", "Roughness", "Specular", "Anisotropy", "Emissive Color", "A", "B", "ExponentIn",
+            "Toon Profile", "Base Color", "Roughness", "Specular", "Anisotropy", "Emissive Color", "A", "B", "ExponentIn",
         ]
         self.material_library.connect_material_expressions.return_value = True
         self.material_library.connect_material_property.return_value = True

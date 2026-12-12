@@ -1,4 +1,4 @@
-"""Run via Tools > Execute Python Script in a disposable UE 5.8 project.
+"""Run via Tools > Execute Python Script in a disposable UE 5.9 project.
 
 Creates native assets under /Game/MinToonSmoke and removes only that test folder.
 This checks asset structure; creation also rejects compiler errors returned by
@@ -36,7 +36,8 @@ class NativeAssetTests(unittest.TestCase):
         nodes = unreal.MaterialEditingLibrary.get_material_expressions(self.material)
         toon_nodes = [node for node in nodes if isinstance(node, unreal.MaterialExpressionSubstrateToonBSDF)]
         self.assertEqual(len(toon_nodes), 1)
-        self.assertEqual(toon_nodes[0].get_editor_property("toon_profile"), self.profile)
+        self.assertEqual(unreal.MaterialEditingLibrary.get_material_instance_toon_profile_parameter_value(
+            self.instance, "ToonProfile"), self.profile)
         self.assertEqual(set(map(str, unreal.MaterialEditingLibrary.get_scalar_parameter_names(self.material))),
                          {"Roughness", "Specular", "Anisotropy", "RimPower", "RimStrength"})
         self.assertEqual(set(map(str, unreal.MaterialEditingLibrary.get_vector_parameter_names(self.material))),

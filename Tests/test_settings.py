@@ -56,15 +56,18 @@ class SettingsTests(unittest.TestCase):
                 asset_paths(path)
 
     def test_engine_version(self):
-        require_target_version("5.8.0-12345678+++UE5+Release-5.8")
-        require_target_version("5.8.3-12345678")
-        for version in ("5.7.4-1", "5.9.0-1", "15.8.0", "5.80.0", "unknown"):
+        require_target_version("5.9.0-61469031+++UE5+Release-5.9")
+        require_target_version("5.9.1-12345678")
+        for version in ("5.8.4-1", "5.10.0-1", "15.9.0", "5.90.0", "unknown"):
             with self.subTest(version=version), self.assertRaises(RuntimeError):
                 require_target_version(version)
 
     def test_descriptor(self):
         data = json.loads((ROOT / "MinToon.uplugin").read_text(encoding="utf-8"))
-        self.assertEqual(data["EngineVersion"], "5.8.0")
+        project = json.loads((ROOT / "Tests/Project/MinToonValidation.uproject").read_text(encoding="utf-8"))
+        self.assertEqual(data["EngineVersion"], "5.9.0")
+        self.assertEqual(project["EngineAssociation"], "5.9")
+        require_target_version(data["EngineVersion"])
         self.assertTrue(data["CanContainContent"])
         self.assertNotIn("Modules", data)
         self.assertEqual({item["Name"] for item in data["Plugins"]}, {"PythonScriptPlugin", "EditorScriptingUtilities"})

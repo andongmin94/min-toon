@@ -1,4 +1,4 @@
-"""Create a VRM + stylized background map in the disposable UE 5.8 validation project.
+"""Create a VRM + stylized background map in the disposable UE 5.9 validation project.
 
 Requires the VRM4U plugin in Tests/Project/Plugins (not part of MinToon) and the
 MINTOON_VRM environment variable pointing at a .vrm file. Content goes to /Game/MinToonVRM.

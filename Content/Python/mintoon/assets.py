@@ -97,7 +97,11 @@ def _build_toon_material(material, path: str, profile, *, base_color, roughness,
     # Without this usage flag the skinned vertex factory ignores morph targets (VRM expressions).
     material.set_editor_property("used_with_morph_targets", True)
     toon = _expression(material, unreal.MaterialExpressionSubstrateToonBSDF, -150, 0)
-    toon.set_editor_property("toon_profile", profile)
+    profile_node = _expression(material, unreal.MaterialExpressionSubstrateToonProfileParameter, -500, 800)
+    profile_node.set_editor_property("parameter_name", "ToonProfile")
+    profile_node.set_editor_property("group", "MinToon")
+    profile_node.set_editor_property("toon_profile", profile)
+    _connect(profile_node, toon, "ToonProfile")
 
     texture = _expression(material, unreal.MaterialExpressionTextureSampleParameter2D, -900, -320)
     texture.set_editor_property("parameter_name", "BaseColorTexture")

@@ -1,4 +1,4 @@
-"""Build an animated Level Sequence on top of the VRM scene for motion review in UE 5.8.
+"""Build an animated Level Sequence on top of the VRM scene for motion review in UE 5.9.
 
 Needs /Game/MinToonVRM (Tests/create_vrm_scene.py) and the engine's template mannequin copied to
 /Game/Characters/Mannequins (from Engine Templates/TemplateResources/High/Characters/Content).

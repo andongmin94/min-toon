@@ -2,14 +2,13 @@
 
 **Stock Unreal. Native toon materials. No engine patches.**
 
-런처판 Unreal Engine 5.8을 수정하지 않고, 엔진의 Substrate Toon BSDF·Toon Profile로
+런처판 Unreal Engine 5.9를 수정하지 않고, 엔진의 Substrate Toon BSDF·Toon Profile로
 캐릭터(VRM 포함)와 배경을 같은 툰 스타일로 맞추는 에디터 저작 플러그인이다.
 제품 이름은 **민툰 / MinToon**, 저장소 이름은 **min-toon**이다.
 MooaToon의 포크가 아니며, 해당 프로젝트의 코드·셰이더·에셋을 포함하지 않는다.
 
-> **개발 버전 0.2 — UE 5.8.4 Windows에서 생성·화면·애니메이션 렌더·패키징 확인.** 아래 "검증과
-> 현재 상태"에 적힌 범위만 확인했다. Toon BSDF 자체가 Epic 기준 **Experimental**이며, 다른
-> 플랫폼과 Lumen의 실제 효과는 아직 확인하지 않았다. MooaToon과 동급 화질을 주장하지 않는다.
+> **개발 버전 · UE 5.9 전용.** 검증한 환경과 범위는 아래 "검증과 현재 상태"에 기록한다.
+> 다른 플랫폼과 Lumen의 실제 효과는 아직 확인하지 않았다. MooaToon과 동급 화질을 주장하지 않는다.
 
 ## 현재 구현
 
@@ -53,8 +52,8 @@ Python 에디터 플러그인이다. C++ 모듈·엔진 소스·셰이더 변경
 ## 설치와 사용
 
 1. 저장소 폴더를 프로젝트의 `Plugins/MinToon`으로 복사한다
-   (`MyProject/Plugins/MinToon/MinToon.uplugin`).
-2. UE 5.8 Plugins 창에서 MinToon을 켜고 재시작한다. 의존 플러그인은
+   (`MyProject/Plugins/MinToon/MinToon.uplugin`). 설치에는 `MinToon.uplugin`과 `Content`만 필요하다.
+2. UE 5.9 Plugins 창에서 MinToon을 켜고 재시작한다. 의존 플러그인은
    **Python Editor Script Plugin**, **Editor Scripting Utilities**다.
 3. Project Settings > Rendering에서 **Substrate**와 **Blendable GBuffer**를 켜고 재시작한다.
    도구는 렌더링 설정을 바꾸지 않으며, 꺼져 있으면 오류 대화상자를 띄운다.
@@ -62,10 +61,18 @@ Python 에디터 플러그인이다. C++ 모듈·엔진 소스·셰이더 변경
 5. **Tools > MinToon > Apply lighting preset**. 그림자 영역은 직접광을 받지 않고 Sky Light만
    받으므로(Toon BSDF 동작) 레벨에 Sky Light가 있어야 그림자가 검게 뭉개지지 않는다.
 6. 레벨을 저장한다. 세부 조정은 `/Game/MinToon/Style`의 `TP_MinToon_*`(램프·간접광)과
-   각 인스턴스(색·림·외곽선 두께)에서 한다.
+   각 인스턴스(툰 프로필·색·림·외곽선 두께)에서 한다.
+
+**5.8 프로젝트 이전** 시 기존 에셋을 보존하려면 프로젝트 사본을 5.9로 연다.
+5.9에서 새로 만드는 부모 재질은 `Substrate Toon Profile Parameter` 노드를 Toon BSDF의
+`Toon Profile` 입력에 연결한다. 인스턴스에서는 `MinToon` 그룹의 `ToonProfile`을 바꿀 수 있다.
+기존 스타일 라이브러리는 자동으로 다시 만들지 않는다. 원본 재질이 적용된 액터에
+`stylize_actor(actor, "/Game/MinToon59")`처럼 새 경로를 지정하면 기존 에셋과 분리해서 생성한다.
 
 **VRM 캐릭터:** VRM 가져오기는 MinToon 범위 밖이며 [VRM4U](https://github.com/ruyo/VRM4U)
-(MIT, 별도 설치)를 쓴다. VRM4U로 가져온 스켈레탈 메시를 레벨에 놓고 4번을 실행하면 MToon
+(MIT, 별도 설치)를 쓴다. [공식 릴리스](https://github.com/ruyo/VRM4U/releases/tag/v1.2026.12.11)에서
+엔진 버전에 맞는 `VRM4U_5_9_20261211.zip`을 선택한다. 5.8용 바이너리가 있으면 폴더째 교체한다.
+VRM4U로 가져온 스켈레탈 메시를 레벨에 놓고 4번을 실행하면 MToon
 텍스처를 이어받은 MinToon 재질로 바뀐다. 반투명 MToon 재질은 마스크(alpha cut)로 바뀐다.
 
 Python 콘솔에서도 같은 기능을 쓸 수 있다.
@@ -91,22 +98,22 @@ MinToon 재질은 `Used with Morph Targets`를 켜 둔다. 이 플래그가 없�
 
 ## 검증과 현재 상태
 
-현재 상태 문서는 이 README 하나다. 이력은 Git에 남긴다.
-환경: Windows 11, UE 5.8.4 (CL 58902052, 런처판), VRM4U 5.8 (2026-11-10 릴리스).
+Windows 11에서 런처판 UE 5.9.0(CL 61469031)과 VRM4U 5.9(2026-12-11 릴리스)를 사용했다.
 
-| 검증 | 2026-11-26 결과 |
+| 검증 | 2026-12-12 결과 |
 | --- | --- |
-| 플러그인 로드·메뉴 | `Tools > MinToon` 메뉴 등록 확인. 메뉴 세 항목에 등록된 명령 문자열을 VRM 맵에서 그대로 실행해 스타터 에셋 생성, 선택 액터 Stylize(재질+슬롯 외곽선), 조명 프리셋, 덮어쓰기 거부·선택 없음 오류 메시지 확인. 마우스로 메뉴를 누르는 확인은 사람이 하지 않음 |
-| 에셋 생성·컴파일 (`Tests/unreal_smoke.py`) | 6개 테스트 통과: 스타터 에셋, 파트별 프로파일 램프·외곽선 파라미터, 원본 재질의 텍스처·색·마스크·양면 이어받기, 슬롯별 외곽선과 알파 텍스처, 정리 |
-| VRM 적용 (`Tests/create_vrm_scene.py`) | 사용자 VRM을 VRM4U로 가져와 7개 슬롯 Stylize, 배경 8개 + 조명 프리셋, 오류 없음 |
-| 화면 (`Tests/capture_views.py`) | 에디터 뷰포트 캡처로 셀 명암, 틴트 그림자, 외곽선, 투명 안경알, 배경 통일 확인 |
-| 애니메이션·Sequencer (`Tests/create_motion_scene.py`) | 마네킹 대기·공격·조깅을 VRM에 자동 리타겟, 8초 시퀀스(태양 150° 회전, 카메라 궤도·돌리)를 MRQ 명령줄 렌더로 192프레임 PNG 출력. 표정 커브(깜박임·화남·웃음·입 벌림) 포함. 프레임 검토에서 외곽선·그림자·얼굴 명암이 움직임과 표정 중 유지됨 |
-| 다른 VRM 모델 | 사용자의 두 번째 VRM(깃털·망토 의상)을 같은 절차로 Stylize·캡처. 텍스처, 알파 컷 깃털, 투명 안경알, 외곽선 정상 |
-| Lumen | `r.DynamicGlobalIlluminationMethod=1`, `r.ReflectionMethod=1`로 VRM 장면 캡처. 오류 없고 외관이 기본과 같음. 메시 거리장이 꺼진 열린 장면이라 Lumen이 실제로 기여했는지는 확인하지 않음 |
-| Cook·패키징 | 설치 형태 복사본(`Plugins/MinToon`)으로 UAT BuildCookRun Win64 Development 성공, 세 맵(검증·VRM·모션) cook |
-| 패키지 실행 | 패키지 exe로 VRM·모션 맵 실행, 에디터와 같은 외관 확인. 모션 맵에서 시퀀스가 자동 재생됨(모션 카메라 시점, 대기 동작) |
-| Python 소스 검사 | 18개 Python 테스트 통과(일부는 Unreal 모의). 모의 테스트는 엔진 검증이 아님 |
-| 미검증 | 마우스로 메뉴 클릭, Lumen의 실제 GI 기여, Win64 외 플랫폼, 반투명 툰 재질의 화면(컴파일만 확인) |
+| Python 소스 검사 | 단위 테스트 18개 통과. 일부는 Unreal API를 모의 실행한다. |
+| 에디터·재질 (`Tests/unreal_smoke.py`) | MinToon·VRM4U 로드, 엔진 테스트 6개 통과. 재질을 컴파일하고 인스턴스의 `ToonProfile` 값, 파트별 램프, 원본 텍스처·색·마스크·양면 설정, 슬롯별 외곽선과 덮어쓰기 방지를 검사했다. |
+| 검증 장면·VRM | 기본 검증 맵과 VRM 맵을 새로 저장했다. VRM 캐릭터 7개 슬롯에 재질과 외곽선을 적용하고 배경 8개 및 조명 프리셋을 배치했다. |
+| 애니메이션·Sequencer | 마네킹 동작 3개를 VRM에 리타겟하고 카메라·조명·표정이 변하는 시퀀스를 생성했다. MRQ에서 1280×720, 24 fps, 8초 분량의 PNG 192장을 출력했다. |
+| 화면 확인 | 대기·공격·조깅 장면의 표본 프레임에서 캐릭터와 배경의 셀 명암·외곽선, 그림자, 안경 너머의 얼굴, 웃음과 입 모양 변화를 확인했다. |
+| Win64 Development 패키징 | 설치 형태 복사본에서 UAT BuildCookRun 성공. 761개 패키지를 쿠킹했고 오류 0건, 경고 1건이 기록됐다. |
+| 패키지 실행 | 기본 검증·VRM·모션 맵 모두 실행 로그에 오류 없이 종료됐다. 세 맵의 캡처와 모션 맵의 시퀀스 자동 재생 및 카메라 전환을 확인했다. |
+| 5.9에서 미검증 | 메뉴 직접 클릭, 두 번째 VRM, Lumen의 실제 기여, 반투명 툰 재질, Win64 외 플랫폼 |
+
+VRM4U 시작 시 `AI.Toolsets.VRM4U` 테스트 등록 오류가 기록됐다. VRM을 가져올 때 일부 표정 커브가
+중복됐다는 경고가, 쿠킹 중에는 `POSE_face`와 원본 애니메이션 `A_face`가 일치하지 않는다는 경고가 나왔다.
+시퀀스의 표정은 리타겟한 동작에 직접 넣은 모프 커브로 확인했다. 가져온 얼굴 포즈 에셋 자체는 검증하지 않았다.
 
 ### 알려진 한계
 
@@ -120,17 +127,15 @@ MinToon 재질은 `Used with Morph Targets`를 켜 둔다. 이 플래그가 없�
 - 얼굴 그림자는 램프 위치로만 조절한다(대부분 밝게 유지). 빛 방향을 따르는 얼굴 SDF 그림자는
   모델별 그림자 텍스처를 그려야 해서 넣지 않았다. 헤어 그림자 투영도 없다.
 - 반투명 재질은 마스크로 바뀐다. 깃털처럼 부드러운 알파 가장자리는 계단 모양으로 잘린다.
-  반투명 Toon 재질은 컴파일만 확인했고 화면은 확인하지 않았다.
   MToon의 shade 텍스처·rim 텍스처·matcap은 쓰지 않는다.
-- Toon Profile 오버라이드는 Python으로 설정할 수 없어(`ToonProfileOverride`가 편집 불가 속성)
-  파트마다 부모 머티리얼을 둔다.
 
 ## 검증 절차
 
 검증 프로젝트 `Tests/Project/MinToonValidation.uproject`는 `AdditionalPluginDirectories: ../..`로
 이 checkout을 직접 참조한다. 생성 콘텐츠(`Tests/Project/Content`), 로그·캡처·패키지
 (`Tests/Project/Saved`), 로컬 서드파티 플러그인(`Tests/Project/Plugins`)은 Git에서 제외한다.
-`DefaultEngine.ini`가 Substrate·Blendable GBuffer와 검증 맵을, `DefaultGame.ini`가 cook 맵을 지정한다.
+`DefaultEngine.ini`가 Substrate·Blendable GBuffer와 검증 맵을 지정한다.
+`DefaultGame.ini`에는 기본 검증 맵이 등록돼 있다. 아래 패키징 명령은 세 맵을 모두 지정한다.
 AndroidFileServer는 꺼 두었다(켜 두면 에디터가 매 실행 무작위 토큰을 설정 파일에 쓴다).
 
 Unreal 없이 하는 소스 검사:
@@ -145,7 +150,7 @@ UE 검사(PowerShell, 저장소 루트). `unittest` 출력은 stderr라 로그�
 
 ```powershell
 $Repo = (Get-Location).Path
-$Engine = 'C:\Program Files\Epic Games\UE_5.8'
+$Engine = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'   # 런처에서 선택한 설치 경로
 $Project = Join-Path $Repo 'Tests\Project\MinToonValidation.uproject'
 $Cmd = "$Engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
 
@@ -156,7 +161,8 @@ $env:MINTOON_VRM = 'C:\path\to\character.vrm'   # VRM4U를 Tests/Project/Plugins
 ```
 
 장면 스크립트는 출력 폴더가 이미 있거나 저장 안 된 변경이 있으면 아무것도 하지 않고 멈춘다.
-다시 만들려면 `Tests/Project/Content/MinToonValidation` 또는 `MinToonVRM`을 지운다.
+다시 만들려면 에디터를 닫고 해당 검증용 출력 폴더(`MinToonValidation`, `MinToonVRM`,
+`MinToonMotion`)를 `Tests/Project/Content` 밖으로 옮긴다. VRM을 바꿀 때는 모션 맵도 다시 만든다.
 
 화면 캡처는 GUI 에디터가 필요하다. `-ExecutePythonScript`는 스크립트가 끝나면 바로 종료하므로
 `-ExecCmds`로 실행하고, 백그라운드 창도 렌더링하도록 CPU 절약을 끈다(꺼야 Sky Light가 갱신된다).
@@ -167,8 +173,7 @@ $env:MINTOON_MAP = '/Game/MinToonVRM/L_MinToonVRM'
   '-ini:EditorSettings:[/Script/UnrealEd.EditorPerformanceSettings]:bThrottleCPUWhenNotForeground=False'
 ```
 
-PNG는 `Tests/Project/Saved/MinToonCaptures`에 저장된다. SceneCapture2D 방식은 UE 5.8에서
-Sky Light 없이 렌더되어 쓰지 않는다.
+뷰포트 캡처 PNG는 `Tests/Project/Saved/MinToonCaptures`에 저장된다.
 
 애니메이션 렌더는 VRM 장면을 만든 뒤 엔진 템플릿 마네킹을 검증 프로젝트로 복사하고
 (`Templates/TemplateResources/High/Characters/Content/Mannequins` →
@@ -180,7 +185,7 @@ PowerShell에서 실행한다.
 & $Cmd $Project "-ExecutePythonScript=$Repo\Tests\create_motion_scene.py" -unattended -nosplash -log
 & "$Engine\Engine\Binaries\Win64\UnrealEditor.exe" $Project /Game/MinToonMotion/L_MinToonMotion -game `
   -LevelSequence=/Game/MinToonMotion/LS_MinToonMotion -MoviePipelineConfig=/Game/MinToonMotion/MRQ_MinToonMotion `
-  -windowed -resx=1280 -resy=720 -unattended
+  -RenderOffscreen -unattended -nosplash -NoLoadingScreen
 ```
 
 프레임은 `Tests/Project/Saved/MinToonMotion/MinToonMotion.0000.png`부터 저장된다. 시퀀스 바인딩은
@@ -188,27 +193,27 @@ PowerShell에서 실행한다.
 
 **패키징은 설치 형태로 한다.** UnrealBuildTool은 `AdditionalPluginDirectories`의 *하위 폴더*에서만
 플러그인을 찾으므로, 코드 플러그인(VRM4U)이 있어 빌드가 필요하면 `../..`(플러그인 폴더 자체)를
-찾지 못하고 실패한다. 검증 프로젝트를 임시 폴더로 복사하고(`Saved`·`Intermediate` 제외),
-`MinToon.uplugin`과 `Content`를 그 안의 `Plugins/MinToon`에 넣은 뒤 `.uproject`에서
-`AdditionalPluginDirectories`를 지우고 실행했다.
+찾지 못하고 실패한다. 장면을 만든 검증 프로젝트를 임시 폴더(`$Copy`)로 복사한다.
+`Saved`·`Intermediate`는 제외하고 에디터가 생성한 `Config/DefaultInput.ini`는 포함한다.
+이 파일을 빼면 패키지 실행 시 Enhanced Input에서 플레이어 입력 오류가 발생한다.
+`MinToon.uplugin`과 `Content`를 복사본의 `Plugins/MinToon`에 넣고 복사본의 `.uproject`에서만
+`AdditionalPluginDirectories`를 지운다.
 
 ```powershell
 & "$Engine\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$Copy\MinToonValidation.uproject" -noP4 `
   -platform=Win64 -clientconfig=Development -build -cook -stage -pak -package -archive `
-  "-archivedirectory=$Repo\Tests\Project\Saved\Packaged" `
+  "-archivedirectory=$Repo\Tests\Project\Saved\UE59\Packaged" `
   "-map=/Game/MinToonValidation/L_MinToonValidation+/Game/MinToonVRM/L_MinToonVRM+/Game/MinToonMotion/L_MinToonMotion"
 ```
 
-패키지 exe에 맵 경로와 `-ExecCmds="HighResShot 1600x900"`을 주면 실행 화면이
-`Packaged/Windows/MinToonValidation/Saved/Screenshots`에 저장된다. 맵에는 PlayerStart가 없어
+패키지 exe에 맵 경로와 `-ExecCmds="HighResShot 1280x720"`을 주면 실행 화면이
+`Tests/Project/Saved/UE59/Packaged/Windows/MinToonValidation/Saved/Screenshots`에 저장된다. 맵에는 PlayerStart가 없어
 엔진 기본 폰(구)이 원점에 보인다.
 
 ## 다음 단계
 
-툰 렌더링 경로(재질·외곽선·VRM·배경·조명·애니메이션 렌더·패키징)가 확인됐다. 남은 일:
-
-1. 사람이 에디터에서 `Tools > MinToon` 메뉴 세 개를 마우스로 눌러 확인한다(명령 자체는 확인됨).
-2. 얼굴 SDF 그림자: 모델별 그림자 텍스처가 필요하다. 아트 입력이 생기면 Face 재질 옵션으로 넣는다.
+1. 5.9 에디터에서 `Tools > MinToon` 메뉴 세 개를 직접 눌러 확인한다.
+2. 모델별 그림자 텍스처가 준비되면 Face 재질에 얼굴 SDF 그림자 옵션을 추가한다.
 3. Lumen 효과는 메시 거리장을 켠 실내 장면에서, 다른 플랫폼은 필요할 때 같은 절차로 확인한다.
 
 ## 저장소
@@ -221,7 +226,7 @@ PowerShell에서 실행한다.
 배포 라이선스는 아직 지정하지 않았다. 소유자가 선택하기 전 MIT/Apache 등의 라이선스를
 임의로 붙이지 않는다. 이 저장소는 Epic 엔진 소스나 다른 프로젝트의 에셋을 배포하지 않는다.
 
-2026-11-15 Epic의 UE 5.8 문서에서 대조한 주요 API와 렌더링 전제:
+참고 자료
 
 - [UE 5.8 release notes — Substrate NPR Shading](https://dev.epicgames.com/documentation/unreal-engine/unreal-engine-5-8-release-notes?lang=en-US)
 - [Substrate Toon BSDF C++ reference](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/Engine/UMaterialExpressionSubstrateToon-?lang=en-US)
@@ -237,7 +242,7 @@ PowerShell에서 실행한다.
 - [ToolMenuOwner](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/ToolMenuOwner)
 - [Unregister Owner by Name](https://dev.epicgames.com/documentation/unreal-engine/BlueprintAPI/ToolMenus/UnregisterOwnerbyName)
 - [EditorLoadingAndSavingUtils — map creation, dirty packages and saving](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorLoadingAndSavingUtils)
-- [EditorActorSubsystem — scene actors](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem?application_version=5.8)
+- [EditorActorSubsystem — scene actors](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/EditorActorSubsystem)
 - [UnrealEditorSubsystem — viewport camera](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/UnrealEditorSubsystem)
 - [CameraActor — Player 0 activation](https://dev.epicgames.com/documentation/en-us/unreal-engine/python-api/class/CameraActor)
 - [FProjectDescriptor — AdditionalPluginDirectories](https://dev.epicgames.com/documentation/en-us/unreal-engine/API/Runtime/Projects/FProjectDescriptor)

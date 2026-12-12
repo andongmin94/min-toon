@@ -1,4 +1,4 @@
-"""Create a persistent visual/cook fixture in a disposable UE 5.8 project.
+"""Create a persistent visual/cook fixture in a disposable UE 5.9 project.
 
 Run with Tools > Execute Python Script. This script creates content, not a test
 result: inspect the scene, reopen the saved map and test a packaged build in UE.
