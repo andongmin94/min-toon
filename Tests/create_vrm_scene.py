@@ -8,8 +8,9 @@ import os
 
 import unreal
 
-from mintoon import apply_lighting_preset, stylize_actor
-from mintoon.assets import LIB, check_renderer
+from mintoon import apply_lighting_preset, check_renderer, stylize_actor
+
+LIB = unreal.MaterialEditingLibrary
 
 
 ROOT = "/Game/MinToonVRM"
@@ -65,7 +66,16 @@ def create_vrm_scene(vrm_path: str):
     if mesh is None:
         raise RuntimeError(f"VRM4U did not produce a skeletal mesh for {vrm_path}. Inspect the Output Log.")
 
+    pose = imported.get_editor_property("pose_face")
+    if pose:
+        error = unreal.MinToonLibrary.refresh_face_pose(pose)
+        if error:
+            raise RuntimeError(str(error))
+        unreal.log(f"MinToon: verified face pose {pose.get_name()} against its source animation.")
+
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    # The motion map inherits this start. Keep the default pawn away from the character.
+    _spawn(actors, unreal.PlayerStart, "Player Start", (0, 3500, 100))
     character = _spawn(actors, unreal.SkeletalMeshActor, "VRM Character", (0, 0, 0))
     character.skeletal_mesh_component.set_skeletal_mesh_asset(mesh)
     stylize_actor(character, STYLE_ROOT)

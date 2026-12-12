@@ -7,9 +7,12 @@ the current editor. It does NOT validate rendered appearance or target-platform 
 import unittest
 import unreal
 
-from mintoon import PARTS, ToonSettings, create_starter_assets, ensure_style_library, stylize_actor
+from mintoon import ToonSettings, create_starter_assets, ensure_style_library, stylize_actor
 
 ROOT = "/Game/MinToonSmoke"
+# Expected diffuse breakpoint, indirect scale, outline width and pivot factor.
+PARTS = {"Body": (0.42, 1.0, 0.25, 0.0), "Face": (0.18, 1.0, 0.15, 0.0),
+         "Hair": (0.40, 1.0, 0.25, 0.0), "Background": (0.40, 1.8, 0.8, 1.0)}
 
 
 def _cleanup_test_assets():
@@ -55,18 +58,29 @@ class NativeAssetTests(unittest.TestCase):
             create_starter_assets(ROOT)
         self.assertEqual(self.instance.get_editor_property("parent"), self.material)
 
+    def test_native_preflight(self):
+        settings = unreal.MinToonSettings()
+        for root in (ROOT, "/Game/../Engine", "/Engine/MinToon"):
+            assets, error = unreal.MinToonLibrary.create_starter_assets(root, settings)
+            self.assertTrue(error)
+            self.assertFalse(assets)
+        settings.roughness = 1.1
+        assets, error = unreal.MinToonLibrary.create_starter_assets(ROOT + "/Invalid", settings)
+        self.assertTrue(error)
+        self.assertFalse(assets)
+
     def test_style_library_profiles_and_outline(self):
         library = ensure_style_library(ROOT + "/Style")
-        for name, part in PARTS.items():
+        for name, (breakpoint, indirect, width, pivot) in PARTS.items():
             settings = library[f"TP_{name}"].get_editor_property("settings")
             text = settings.export_text()
             # The imported ramp replaced the factory 4-step ramp (its second key is at 0.25).
-            self.assertIn(f"Time={part.diffuse_ramp[1][0]:.6f}", text, name)
+            self.assertIn(f"Time={breakpoint:.6f}", text, name)
             self.assertNotIn("Time=0.260000", text.split("SpecularRamp=")[0], name)
             self.assertIn("bDiffuseRampIncludeShadow=True", text, name)
             self.assertAlmostEqual(settings.get_editor_property("diffuse_indirect_scale"),
-                                   part.diffuse_indirect_scale, places=5)
-            for parameter, value in (("OutlineWidth", part.outline_width), ("OutlineFromPivot", part.outline_from_pivot)):
+                                   indirect, places=5)
+            for parameter, value in (("OutlineWidth", width), ("OutlineFromPivot", pivot)):
                 actual = unreal.MaterialEditingLibrary.get_material_instance_scalar_parameter_value(
                     library[f"MI_Outline_{name}"], parameter)
                 self.assertAlmostEqual(actual, value, places=5, msg=f"{name} {parameter}")

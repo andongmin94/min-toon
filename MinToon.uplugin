@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
-  "Version": 1,
-  "VersionName": "0.1.0-dev",
+  "Version": 2,
+  "VersionName": "0.2.0-dev",
   "FriendlyName": "MinToon (민툰)",
   "Description": "Native toon-material authoring for stock Unreal Engine 5.9. Experimental prototype.",
   "Category": "Rendering",
@@ -11,8 +11,7 @@
   "CanContainContent": true,
   "IsExperimentalVersion": true,
   "Installed": false,
-  "Plugins": [
-    {"Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": ["Editor"]},
-    {"Name": "EditorScriptingUtilities", "Enabled": true, "TargetAllowList": ["Editor"]}
+  "Modules": [
+    {"Name": "MinToonEditor", "Type": "Editor", "LoadingPhase": "Default"}
   ]
 }

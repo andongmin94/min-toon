@@ -27,8 +27,7 @@ class ValidationSceneBoundaryTests(unittest.TestCase):
         self.mintoon.__path__ = []
         self.mintoon.create_starter_assets = Mock(name="create_starter_assets")
         self.mintoon.apply_lighting_preset = Mock(name="apply_lighting_preset")
-        self.assets_module = ModuleType("mintoon.assets")
-        self.assets_module._preflight = Mock(name="_preflight")
+        self.mintoon.check_renderer = Mock(name="check_renderer")
 
     def _create_scene(self):
         # A non-main module name avoids running the script's entry point on import.
@@ -36,7 +35,6 @@ class ValidationSceneBoundaryTests(unittest.TestCase):
         with patch.dict(sys.modules, {
             "unreal": self.unreal,
             "mintoon": self.mintoon,
-            "mintoon.assets": self.assets_module,
         }):
             spec = importlib.util.spec_from_file_location("validation_scene_fixture", SCENE_SCRIPT)
             module = importlib.util.module_from_spec(spec)

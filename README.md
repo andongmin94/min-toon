@@ -12,10 +12,11 @@ MooaToon의 포크가 아니며, 해당 프로젝트의 코드·셰이더·에�
 
 ## 현재 구현
 
-Python 에디터 플러그인이다. C++ 모듈·엔진 소스·셰이더 변경이 없고, 결과물은 엔진 기본
-에셋(Toon Profile, Material, Material Instance)이라 게임 실행에 MinToon 코드가 필요 없다.
+민툰은 UE 5.9용 C++ 에디터 플러그인이다. `MinToonEditor` 모듈이 메뉴, 재질 그래프,
+툰 프로필, 메시별 재질 전환, 외곽선과 조명을 처리한다. 게임은 생성된 엔진 기본 에셋을 사용한다.
+별도 런타임 모듈은 없다. Python 콘솔과 검증 스크립트도 같은 C++ 함수를 호출한다.
 
-**Tools > MinToon** 메뉴:
+**Tools > MinToon**에서 다음 명령을 사용할 수 있다.
 
 | 메뉴 | 하는 일 |
 | --- | --- |
@@ -51,10 +52,11 @@ Python 에디터 플러그인이다. C++ 모듈·엔진 소스·셰이더 변경
 
 ## 설치와 사용
 
-1. 저장소 폴더를 프로젝트의 `Plugins/MinToon`으로 복사한다
-   (`MyProject/Plugins/MinToon/MinToon.uplugin`). 설치에는 `MinToon.uplugin`과 `Content`만 필요하다.
-2. UE 5.9 Plugins 창에서 MinToon을 켜고 재시작한다. 의존 플러그인은
-   **Python Editor Script Plugin**, **Editor Scripting Utilities**다.
+1. 에디터를 닫고 프로젝트의 `Plugins/MinToon` 폴더에 `MinToon.uplugin`, `Source`, `Content`를 복사한다.
+   기존 Python 버전을 업데이트할 때는 이전 플러그인 폴더를 교체해 `init_unreal.py`가 남지 않게 한다.
+   프로젝트의 `Content/MinToon`에 만든 재질은 유지한다.
+2. UE 5.9용 C++ 빌드 도구가 설치된 환경에서 MinToon을 활성화하고 프로젝트의 에디터 타깃을 빌드한다.
+   검증 프로젝트는 아래 PowerShell 예시를 따른다. 메뉴 사용에는 Python이 필요하지 않다.
 3. Project Settings > Rendering에서 **Substrate**와 **Blendable GBuffer**를 켜고 재시작한다.
    도구는 렌더링 설정을 바꾸지 않으며, 꺼져 있으면 오류 대화상자를 띄운다.
 4. 레벨에서 캐릭터·배경 액터를 선택하고 **Tools > MinToon > Stylize selected actors**.
@@ -75,7 +77,8 @@ Python 에디터 플러그인이다. C++ 모듈·엔진 소스·셰이더 변경
 VRM4U로 가져온 스켈레탈 메시를 레벨에 놓고 4번을 실행하면 MToon
 텍스처를 이어받은 MinToon 재질로 바뀐다. 반투명 MToon 재질은 마스크(alpha cut)로 바뀐다.
 
-Python 콘솔에서도 같은 기능을 쓸 수 있다.
+**Python 콘솔**을 사용할 때는 Python Editor Script Plugin을 활성화한다. `mintoon` 패키지는
+인자를 변환하고 `unreal.MinToonLibrary`의 결과를 반환한다. 에디터 블루프린트에서도 같은 함수를 쓸 수 있다.
 
 ```python
 import unreal
@@ -102,18 +105,22 @@ Windows 11에서 런처판 UE 5.9.0(CL 61469031)과 VRM4U 5.9(2026-12-11 릴리�
 
 | 검증 | 2026-12-12 결과 |
 | --- | --- |
-| Python 소스 검사 | 단위 테스트 18개 통과. 일부는 Unreal API를 모의 실행한다. |
-| 에디터·재질 (`Tests/unreal_smoke.py`) | MinToon·VRM4U 로드, 엔진 테스트 6개 통과. 재질을 컴파일하고 인스턴스의 `ToonProfile` 값, 파트별 램프, 원본 텍스처·색·마스크·양면 설정, 슬롯별 외곽선과 덮어쓰기 방지를 검사했다. |
+| Python 소스 검사 | 단위 테스트 16개 통과. 일부는 Unreal API를 모의 실행한다. |
+| 에디터·재질 (`Tests/unreal_smoke.py`) | `UnrealEditor-MinToonEditor.dll` 빌드와 로드, 엔진 테스트 7개 통과. 잘못된 입력과 덮어쓰기 차단, 재질 컴파일, 인스턴스의 `ToonProfile` 값, 파트별 램프, 원본 텍스처·색·마스크·양면 설정, 슬롯별 외곽선을 검사했다. |
 | 검증 장면·VRM | 기본 검증 맵과 VRM 맵을 새로 저장했다. VRM 캐릭터 7개 슬롯에 재질과 외곽선을 적용하고 배경 8개 및 조명 프리셋을 배치했다. |
 | 애니메이션·Sequencer | 마네킹 동작 3개를 VRM에 리타겟하고 카메라·조명·표정이 변하는 시퀀스를 생성했다. MRQ에서 1280×720, 24 fps, 8초 분량의 PNG 192장을 출력했다. |
 | 화면 확인 | 대기·공격·조깅 장면의 표본 프레임에서 캐릭터와 배경의 셀 명암·외곽선, 그림자, 안경 너머의 얼굴, 웃음과 입 모양 변화를 확인했다. |
-| Win64 Development 패키징 | 설치 형태 복사본에서 UAT BuildCookRun 성공. 761개 패키지를 쿠킹했고 오류 0건, 경고 1건이 기록됐다. |
+| 에디터 재시작 | `Tools > MinToon` 하위 메뉴가 등록됐다. 저장한 얼굴 포즈가 원본 애니메이션과 일치해 새로 갱신할 필요가 없었다. |
+| Win64 Development 패키징 | 검증 프로젝트에서 UAT BuildCookRun 성공. 761개 패키지를 쿠킹했고 오류 0건, 경고 0건이 기록됐다. |
 | 패키지 실행 | 기본 검증·VRM·모션 맵 모두 실행 로그에 오류 없이 종료됐다. 세 맵의 캡처와 모션 맵의 시퀀스 자동 재생 및 카메라 전환을 확인했다. |
 | 5.9에서 미검증 | 메뉴 직접 클릭, 두 번째 VRM, Lumen의 실제 기여, 반투명 툰 재질, Win64 외 플랫폼 |
 
-VRM4U 시작 시 `AI.Toolsets.VRM4U` 테스트 등록 오류가 기록됐다. VRM을 가져올 때 일부 표정 커브가
-중복됐다는 경고가, 쿠킹 중에는 `POSE_face`와 원본 애니메이션 `A_face`가 일치하지 않는다는 경고가 나왔다.
-시퀀스의 표정은 리타겟한 동작에 직접 넣은 모프 커브로 확인했다. 가져온 얼굴 포즈 에셋 자체는 검증하지 않았다.
+VRM 장면 생성 시 `RefreshFacePose`가 `POSE_face`와 원본 `A_face`를 비교한다. 원본이 바뀌면
+엔진의 `UpdatePoseFromAnimation`으로 포즈를 다시 만들고 포즈 이름과 원본 식별자가 맞는지 확인한다.
+시퀀스의 표정은 리타겟한 동작에 직접 넣은 모프 커브를 사용한다.
+
+VRM4U의 `AI.Toolsets.VRM4U` 테스트 등록 오류와 일부 표정 커브의 중복 경고는 에디터 로그에 남아 있다.
+이 환경에서 VRM 가져오기와 표정 렌더는 완료됐다.
 
 ### 알려진 한계
 
@@ -131,9 +138,9 @@ VRM4U 시작 시 `AI.Toolsets.VRM4U` 테스트 등록 오류가 기록됐다. VR
 
 ## 검증 절차
 
-검증 프로젝트 `Tests/Project/MinToonValidation.uproject`는 `AdditionalPluginDirectories: ../..`로
-이 checkout을 직접 참조한다. 생성 콘텐츠(`Tests/Project/Content`), 로그·캡처·패키지
-(`Tests/Project/Saved`), 로컬 서드파티 플러그인(`Tests/Project/Plugins`)은 Git에서 제외한다.
+검증 프로젝트 `Tests/Project/MinToonValidation.uproject`는 `Tests/Project/Plugins/MinToon`의 설치본을 사용한다.
+검증 스크립트용 Python Editor Script Plugin과 Editor Scripting Utilities는 이 프로젝트에서 활성화한다.
+생성 콘텐츠(`Tests/Project/Content`), 로그·캡처·패키지(`Tests/Project/Saved`), 설치된 플러그인(`Tests/Project/Plugins`)은 Git에서 제외한다.
 `DefaultEngine.ini`가 Substrate·Blendable GBuffer와 검증 맵을 지정한다.
 `DefaultGame.ini`에는 기본 검증 맵이 등록돼 있다. 아래 패키징 명령은 세 맵을 모두 지정한다.
 AndroidFileServer는 꺼 두었다(켜 두면 에디터가 매 실행 무작위 토큰을 설정 파일에 쓴다).
@@ -141,18 +148,27 @@ AndroidFileServer는 꺼 두었다(켜 두면 에디터가 매 실행 무작위 
 Unreal 없이 하는 소스 검사:
 
 ```sh
-python -m compileall -q Content/Python Tests
+python -m compileall -q -x '[\\/]Project[\\/]' Content/Python Tests
 python -m unittest discover -s Tests -p 'test_*.py' -v
 ```
 
-UE 검사(PowerShell, 저장소 루트). `unittest` 출력은 stderr라 로그에 `LogPython: Error:`가 붙지만
-판정은 마지막 `Ran N tests`·`OK`로 한다.
+저장소 루트에서 PowerShell로 실행한다. VRM을 사용한다면 먼저 `Tests/Project/Plugins/VRM4U`에 설치한다.
+소스를 바꿨다면 설치본을 갱신하고 에디터를 다시 빌드한다. `unittest`는 stderr를 사용하므로
+UE 로그에서 `LogPython: Error:`가 붙더라도 마지막 `Ran N tests`와 `OK`, 종료 코드를 함께 본다.
 
 ```powershell
 $Repo = (Get-Location).Path
 $Engine = Join-Path $env:USERPROFILE 'Epic Games\UE_5.9'   # 런처에서 선택한 설치 경로
 $Project = Join-Path $Repo 'Tests\Project\MinToonValidation.uproject'
 $Cmd = "$Engine\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+
+$Install = Join-Path $Repo 'Tests\Project\Plugins\MinToon'
+New-Item -ItemType Directory -Path $Install -Force | Out-Null
+Copy-Item -LiteralPath "$Repo\MinToon.uplugin","$Repo\Source" -Destination $Install -Recurse -Force
+New-Item -ItemType Directory -Path "$Install\Content\Python\mintoon" -Force | Out-Null
+Copy-Item "$Repo\Content\Python\mintoon\*.py" -Destination "$Install\Content\Python\mintoon" -Force
+& "$Engine\Engine\Build\BatchFiles\Build.bat" UnrealEditor Win64 Development "-Project=$Project" -WaitMutex -NoHotReloadFromIDE
+if ($LASTEXITCODE -ne 0) { throw "MinToon editor build failed" }
 
 & $Cmd $Project "-ExecutePythonScript=$Repo\Tests\unreal_smoke.py" -unattended -nosplash -log
 & $Cmd $Project "-ExecutePythonScript=$Repo\Tests\create_validation_scene.py" -unattended -nosplash -log
@@ -191,24 +207,18 @@ PowerShell에서 실행한다.
 프레임은 `Tests/Project/Saved/MinToonMotion/MinToonMotion.0000.png`부터 저장된다. 시퀀스 바인딩은
 맵 패키지 경로를 저장하므로, 스크립트는 VRM 맵을 먼저 새 이름으로 저장하고 그 사본에서 바인딩한다.
 
-**패키징은 설치 형태로 한다.** UnrealBuildTool은 `AdditionalPluginDirectories`의 *하위 폴더*에서만
-플러그인을 찾으므로, 코드 플러그인(VRM4U)이 있어 빌드가 필요하면 `../..`(플러그인 폴더 자체)를
-찾지 못하고 실패한다. 장면을 만든 검증 프로젝트를 임시 폴더(`$Copy`)로 복사한다.
-`Saved`·`Intermediate`는 제외하고 에디터가 생성한 `Config/DefaultInput.ini`는 포함한다.
-이 파일을 빼면 패키지 실행 시 Enhanced Input에서 플레이어 입력 오류가 발생한다.
-`MinToon.uplugin`과 `Content`를 복사본의 `Plugins/MinToon`에 넣고 복사본의 `.uproject`에서만
-`AdditionalPluginDirectories`를 지운다.
+**Win64 패키징**도 같은 검증 프로젝트에서 실행한다. 에디터가 생성하는 `Config/DefaultInput.ini`는
+패키징할 때 유지한다. 이 파일에 Enhanced Input에서 사용할 플레이어 입력 클래스가 지정된다.
 
 ```powershell
-& "$Engine\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$Copy\MinToonValidation.uproject" -noP4 `
+& "$Engine\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun "-project=$Project" -noP4 `
   -platform=Win64 -clientconfig=Development -build -cook -stage -pak -package -archive `
   "-archivedirectory=$Repo\Tests\Project\Saved\UE59\Packaged" `
   "-map=/Game/MinToonValidation/L_MinToonValidation+/Game/MinToonVRM/L_MinToonVRM+/Game/MinToonMotion/L_MinToonMotion"
 ```
 
 패키지 exe에 맵 경로와 `-ExecCmds="HighResShot 1280x720"`을 주면 실행 화면이
-`Tests/Project/Saved/UE59/Packaged/Windows/MinToonValidation/Saved/Screenshots`에 저장된다. 맵에는 PlayerStart가 없어
-엔진 기본 폰(구)이 원점에 보인다.
+`Tests/Project/Saved/UE59/Packaged/Windows/MinToonValidation/Saved/Screenshots`에 저장된다. 검증 맵의 `PlayerStart`는 촬영 범위 밖에 있다.
 
 ## 다음 단계
 

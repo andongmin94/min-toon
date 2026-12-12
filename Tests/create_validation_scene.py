@@ -6,8 +6,7 @@ Existing output or unsaved project changes stop creation before switching maps.
 """
 import unreal
 
-from mintoon import apply_lighting_preset, create_starter_assets
-from mintoon.assets import _preflight
+from mintoon import apply_lighting_preset, check_renderer, create_starter_assets
 
 
 ROOT = "/Game/MinToonValidation"
@@ -37,7 +36,7 @@ def _mesh(actors, mesh, label, location, scale, material=None):
 
 def create_validation_scene():
     """Create one new map and three MinToon assets; never save unrelated content."""
-    _preflight(ROOT)
+    check_renderer()
     if unreal.EditorAssetLibrary.does_directory_exist(ROOT):
         raise FileExistsError(f"{ROOT} already exists. No existing validation content was changed.")
 
@@ -60,6 +59,8 @@ def create_validation_scene():
 
     _, _, instance = create_starter_assets(ROOT)
     actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    # Keep the game's default pawn out of the validation camera's view.
+    _spawn(actors, unreal.PlayerStart, "Player Start", unreal.Vector(-1500, -1500, 100))
     _mesh(actors, meshes["Sphere"], "MinToon Sphere", (0, -150, 100), (2, 2, 2), instance)
     _mesh(actors, meshes["Cube"], "MinToon Cube", (0, 150, 75), (1.5, 1.5, 1.5), instance)
     _mesh(actors, meshes["Cube"], "Ground", (0, 0, -10), (8, 8, 0.2))

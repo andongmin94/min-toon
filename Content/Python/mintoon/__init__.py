@@ -1,30 +1,51 @@
-"""MinToon editor authoring entry point. Rendering uses native Unreal assets."""
-from .settings import PARTS, ToonPart, ToonSettings
+"""Optional Python calls into the MinToon C++ editor module."""
+from .settings import ToonSettings, asset_paths, require_root
+
+
+def _checked(result):
+    assets, error = result
+    if error:
+        raise RuntimeError(str(error))
+    return assets
+
+
+def check_renderer():
+    import unreal
+    error = unreal.MinToonLibrary.check_renderer()
+    if error:
+        raise RuntimeError(str(error))
 
 
 def create_starter_assets(root: str = "/Game/MinToon", settings: ToonSettings | None = None):
-    """Create a new native profile, parent material and material instance."""
-    from .assets import create_starter_assets as create
-
-    return create(root, settings or ToonSettings())
+    import unreal
+    values = settings or ToonSettings()
+    for path in asset_paths(root):
+        if unreal.EditorAssetLibrary.does_asset_exist(path):
+            raise FileExistsError(f"MinToon will not overwrite {path}.")
+    native = unreal.MinToonSettings()
+    native.base_color = unreal.LinearColor(*values.base_color, 1.0)
+    native.roughness = values.roughness
+    native.specular = values.specular
+    native.anisotropy = values.anisotropy
+    native.diffuse_indirect_scale = values.diffuse_indirect_scale
+    native.specular_indirect_scale = values.specular_indirect_scale
+    return tuple(_checked(unreal.MinToonLibrary.create_starter_assets(root, native)))
 
 
 def ensure_style_library(root: str = "/Game/MinToon/Style"):
-    """Per-part toon profiles, parent materials and outline instances (created once)."""
-    from .assets import ensure_style_library as ensure
-
-    return ensure(root)
+    import unreal
+    require_root(root)
+    return dict(_checked(unreal.MinToonLibrary.ensure_style_library(root)))
 
 
 def stylize_actor(actor, root: str = "/Game/MinToon", part: str | None = None, outline: bool = True):
-    """Toon materials and outline overlay on one actor's mesh components."""
-    from .stylize import stylize_actor as stylize
-
-    return stylize(actor, root, part, outline)
+    import unreal
+    require_root(root)
+    return list(_checked(unreal.MinToonLibrary.stylize_actor(actor, root, part or "", outline)))
 
 
 def apply_lighting_preset():
-    """Shared sun, sky, fog and post-process look for the open level."""
-    from .stylize import apply_lighting_preset as apply
-
-    return apply()
+    import unreal
+    error = unreal.MinToonLibrary.apply_lighting_preset()
+    if error:
+        raise RuntimeError(str(error))
