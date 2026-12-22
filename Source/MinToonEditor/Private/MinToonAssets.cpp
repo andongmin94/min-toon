@@ -53,15 +53,17 @@ struct FPart
     float ShadowEnd, LightStart;
     float HighlightStart, HighlightEnd, Highlight;
     float DiffuseIndirect, SpecularIndirect, ShadowExtinction;
-    float Roughness, Specular, Rim, Width, FromPivot;
+    float Roughness, Width, FromPivot;
 };
 
 // Part-specific diffuse transitions, specular bands and shadow attenuation.
+// The parents are matte: Specular, RimStrength and HairBandStrength start at 0, so gloss
+// appears only when the source material carries it or the user raises a parameter.
 const FPart Parts[] = {
-    {TEXT("Body"), {0.61f,0.54f,0.64f}, 0.42f,0.47f, 0.89f,0.94f,0.48f, 0.92f,0.12f,5.f, 0.66f,0.19f,0.11f,1.65f,0.f},
-    {TEXT("Face"), {0.84f,0.70f,0.70f}, 0.18f,0.24f, 0.f,1.f,0.f, 1.f,0.10f,2.f, 0.8f,0.05f,0.025f,1.88f,0.f},
-    {TEXT("Hair"), {0.55f,0.47f,0.58f}, 0.40f,0.45f, 0.78f,0.80f,1.f, 1.f,0.20f,6.f, 0.48f,0.28f,0.115f,1.75f,0.f},
-    {TEXT("Background"), {0.50f,0.55f,0.68f}, 0.40f,0.46f, 0.f,1.f,0.f, 1.f,0.20f,4.f, 0.8f,0.10f,0.f,1.85f,1.f}
+    {TEXT("Body"), {0.61f,0.54f,0.64f}, 0.42f,0.47f, 0.89f,0.94f,0.48f, 0.92f,0.12f,5.f, 0.66f,1.65f,0.f},
+    {TEXT("Face"), {0.84f,0.70f,0.70f}, 0.18f,0.24f, 0.f,1.f,0.f, 1.f,0.10f,2.f, 0.8f,1.88f,0.f},
+    {TEXT("Hair"), {0.55f,0.47f,0.58f}, 0.40f,0.45f, 0.78f,0.80f,1.f, 1.f,0.20f,6.f, 0.48f,1.75f,0.f},
+    {TEXT("Background"), {0.50f,0.55f,0.68f}, 0.40f,0.46f, 0.f,1.f,0.f, 1.f,0.20f,4.f, 0.8f,1.85f,1.f}
 };
 
 void SetRamp(FRichCurve& Curve, float Low, float High, float Start, float End)
@@ -262,7 +264,7 @@ struct FGraph
             {{"Surface",World}, {"Paint",Base},
              {"SunDir",Node<UMaterialExpressionSkyAtmosphereLightDirection>(-1650,1750)},
              {"ToView",Node<UMaterialExpressionCameraVectorWS>(-1650,1900)},
-             {"Gain",Scalar("HairBandStrength",0.32f,-1380,1600,0.f,2.f)},
+             {"Gain",Scalar("HairBandStrength",0.f,-1380,1600,0.f,2.f)},
              {"Width",Scalar("HairBandWidth",0.095f,-1380,1740,0.01f,0.4f)},
              {"Offset",Scalar("HairBandOffset",0.f,-1380,1880,-0.8f,0.8f)},
              {"Tint",Color("HairBandColor",{0.77f,0.84f,1.f},-1380,2020)}});
@@ -688,12 +690,11 @@ TMap<FString, UObject*> UMinToonLibrary::EnsureStyleLibrary(const FString& Root,
         FMinToonSettings Settings;
         Settings.BaseColor = FLinearColor::White;
         Settings.Roughness = Part.Roughness;
-        Settings.Specular = Part.Specular;
         Settings.DiffuseIndirectScale = Part.DiffuseIndirect;
         Settings.SpecularIndirectScale = Part.SpecularIndirect;
         auto* Profile = CreateProfile(Root, Names[TP], Settings, &Part);
         if (!Profile) { Error = TEXT("Cannot create ") + Names[TP]; return {}; }
-        auto* Parent = CreateMaterial(Root, Names[M], Error, Profile, Settings, Part.Rim,
+        auto* Parent = CreateMaterial(Root, Names[M], Error, Profile, Settings, 0.f,
                                       Part.Name == TEXT("Face") ? FaceMask : nullptr,
                                       Part.Name == TEXT("Hair") ? EKind::Hair : EKind::Body);
         if (!Parent) return {};
@@ -704,7 +705,7 @@ TMap<FString, UObject*> UMinToonLibrary::EnsureStyleLibrary(const FString& Root,
         if (Part.Name != TEXT("Background"))
         {
             const FLinearColor Ink = Part.Name == TEXT("Face") ? FLinearColor(0.115f,0.038f,0.043f)
-                : Part.Name == TEXT("Hair") ? FLinearColor(0.04f,0.038f,0.078f) : FLinearColor(0.028f,0.024f,0.055f);
+                : Part.Name == TEXT("Hair") ? FLinearColor(0.012f,0.012f,0.012f) : FLinearColor(0.024f,0.024f,0.024f);
             MEL::SetMaterialInstanceVectorParameterValue(Instance, "OutlineColor", Ink);
             MEL::SetMaterialInstanceScalarParameterValue(Instance, "OutlineTintFromTexture", 0.66f);
             MEL::SetMaterialInstanceScalarParameterValue(Instance, "OutlineDepthBias", Part.Name == TEXT("Hair") ? 0.48f : 0.9f);

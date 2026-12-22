@@ -1,7 +1,7 @@
 """Optional Python calls into the MinToon C++ editor module."""
 from .settings import ToonSettings, asset_paths, require_root
 
-STYLE_ROOT = "/Game/MinToon/V12"
+STYLE_ROOT = "/Game/MinToon/V13"
 
 
 def _checked(result):

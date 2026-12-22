@@ -214,6 +214,9 @@ class NativeAssetTests(unittest.TestCase):
                     overlays = comp.get_editor_property("material_slots_overlay_material")
                     self.assertEqual(bool(overlays and overlays[0]), hull)
                     scalar = lib.get_material_instance_scalar_parameter_value
+                    if hull:
+                        limit = scalar(overlays[0], "OutlineMaxWidth")
+                        self.assertAlmostEqual(limit, 0.06 if name == "Eyeglasses" else 2.0, places=5)
                     if parent == "HairGlint":
                         self.assertEqual(lib.get_material_instance_texture_parameter_value(
                             result, "BaseColorTexture"), texture)
@@ -260,6 +263,89 @@ class NativeAssetTests(unittest.TestCase):
             self.assertFalse(any(comp.get_editor_property("material_slots_overlay_material")))
         finally:
             actors.destroy_actor(actor)
+
+    def test_shader_defaults_are_matte(self):
+        lib = unreal.MaterialEditingLibrary
+        styles = ensure_style_library(ROOT + "/Style")
+        default = lib.get_material_default_scalar_parameter_value
+        for material in (self.material, *(styles[f"M_{name}"] for name in PARTS)):
+            for key in ("Specular", "RimStrength", "MatCapStrength"):
+                self.assertEqual(default(material, key), 0, f"{material.get_name()} {key}")
+        self.assertEqual(default(styles["M_Hair"], "HairBandStrength"), 0)
+        for name in ("Hair", "Body"):
+            ink = lib.get_material_instance_vector_parameter_value(styles[f"MI_Outline_{name}"], "OutlineColor")
+            self.assertEqual(ink.r, ink.b, name)
+
+    def test_gloss_comes_only_from_the_source(self):
+        lib = unreal.MaterialEditingLibrary
+        tools = unreal.AssetToolsHelpers.get_asset_tools()
+        parent = tools.create_asset("M_MToonLike", ROOT, unreal.Material, unreal.MaterialFactoryNew())
+        rim = lib.create_material_expression(parent, unreal.MaterialExpressionVectorParameter)
+        rim.set_editor_property("parameter_name", "mtoon_RimColor")
+        self.assertTrue(lib.connect_material_property(rim, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR))
+        lib.recompile_material(parent)
+        rimmed = tools.create_asset("MI_Rimmed", ROOT, unreal.MaterialInstanceConstant,
+                                    unreal.MaterialInstanceConstantFactoryNew())
+        lib.set_material_instance_parent(rimmed, parent)
+        lib.set_material_instance_vector_parameter_value(rimmed, "mtoon_RimColor", unreal.LinearColor(0.5, 0.5, 0.5, 1))
+        lib.update_material_instance(rimmed)
+        plain = unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial")
+        actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        scalar = lib.get_material_instance_scalar_parameter_value
+        for name, source, strength in (("Plain", plain, 0), ("Rimmed", rimmed, 1)):
+            for part in ("Hair", "Body"):
+                with self.subTest(name=name, part=part):
+                    actor = actors.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0))
+                    try:
+                        actor.set_actor_label(f"Gloss {name} {part}")
+                        mesh = actor.get_component_by_class(unreal.StaticMeshComponent)
+                        mesh.set_static_mesh(unreal.load_asset("/Engine/BasicShapes/Cube"))
+                        mesh.set_material(0, source)
+                        stylize_actor(actor, ROOT, part=part)
+                        result = mesh.get_material(0)
+                        self.assertEqual(scalar(result, "Specular"), 0)
+                        self.assertEqual(scalar(result, "RimStrength"), strength)
+                        if part == "Hair":
+                            self.assertEqual(scalar(result, "HairBandStrength"), 0)
+                            tint = lib.get_material_instance_vector_parameter_value(result, "StyleTint")
+                            self.assertEqual((tint.r, tint.g, tint.b), (1, 1, 1))
+                    finally:
+                        actors.destroy_actor(actor)
+
+    def test_authored_lens_stays_visible(self):
+        lib = unreal.MaterialEditingLibrary
+        tools = unreal.AssetToolsHelpers.get_asset_tools()
+        parent = tools.create_asset("M_MToonLens", ROOT, unreal.Material, unreal.MaterialFactoryNew())
+        parent.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+        rim = lib.create_material_expression(parent, unreal.MaterialExpressionVectorParameter)
+        rim.set_editor_property("parameter_name", "mtoon_RimColor")
+        self.assertTrue(lib.connect_material_property(rim, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR))
+        lib.recompile_material(parent)
+        mesh = unreal.EditorAssetLibrary.duplicate_asset("/Engine/EngineMeshes/SkeletalCube", ROOT + "/SK_Lens")
+        entries = list(mesh.get_editor_property("materials"))
+        entries[0].set_editor_property("material_slot_name", unreal.Name("Glasses_Lens"))
+        mesh.set_editor_property("materials", entries)
+        actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+        for name, value, strength in (("Plain", 0.0, 0.0), ("Sheen", 0.5, 1.0)):
+            with self.subTest(name=name):
+                source = tools.create_asset("MI_Lens" + name, ROOT, unreal.MaterialInstanceConstant,
+                                            unreal.MaterialInstanceConstantFactoryNew())
+                lib.set_material_instance_parent(source, parent)
+                lib.set_material_instance_vector_parameter_value(
+                    source, "mtoon_RimColor", unreal.LinearColor(value, value, value, 1))
+                lib.update_material_instance(source)
+                actor = actors.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0))
+                try:
+                    actor.set_actor_label("Smoke Lens " + name)
+                    comp = actor.skeletal_mesh_component
+                    comp.set_skeletal_mesh_asset(mesh)
+                    comp.set_material(0, source)
+                    stylize_actor(actor, ROOT)
+                    scalar = lib.get_material_instance_scalar_parameter_value
+                    self.assertAlmostEqual(scalar(comp.get_material(0), "LensClarity"), 0.35, places=5)
+                    self.assertAlmostEqual(scalar(comp.get_material(0), "RimStrength"), strength, places=5)
+                finally:
+                    actors.destroy_actor(actor)
 
     def test_surface_inputs_preserve_zero_scale_and_source_mask(self):
         lib = unreal.MaterialEditingLibrary

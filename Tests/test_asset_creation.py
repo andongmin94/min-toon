@@ -39,10 +39,10 @@ class ScriptTests(unittest.TestCase):
         self.native.ensure_style_library.return_value = ({}, "incomplete")
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
             ensure_style_library()
-        self.native.ensure_style_library.assert_called_once_with("/Game/MinToon/V12/Style")
+        self.native.ensure_style_library.assert_called_once_with("/Game/MinToon/V13/Style")
 
     def test_stylize_arguments(self):
         actor = object()
         self.native.stylize_actor.return_value = ([], "")
         self.assertEqual(stylize_actor(actor, part="Hair", outline=False), [])
-        self.native.stylize_actor.assert_called_once_with(actor, "/Game/MinToon/V12", "Hair", False)
+        self.native.stylize_actor.assert_called_once_with(actor, "/Game/MinToon/V13", "Hair", False)

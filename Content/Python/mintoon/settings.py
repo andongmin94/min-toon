@@ -9,7 +9,7 @@ class ToonSettings:
     # RGB is linear, not sRGB. The native profile factory supplies the ramps.
     base_color: tuple[float, float, float] = (0.65, 0.35, 0.18)
     roughness: float = 0.6
-    specular: float = 0.35
+    specular: float = 0.0
     anisotropy: float = 0.0
     diffuse_indirect_scale: float = 0.35
     specular_indirect_scale: float = 0.2

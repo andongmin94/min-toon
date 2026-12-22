@@ -54,7 +54,7 @@ FString AssetName(const FString& Text)
 // Texture atlases can be shared by hair, clothing and eyes. Classify the slot itself.
 enum class EPart : uint8
 {
-    Body, Cloth, Trim, Skin, Lens, Face, Eye, Iris, Ink, Mouth, Teeth, Hair, HairGlint, Background
+    Body, Cloth, Trim, Skin, Eyewear, Lens, Face, Eye, Iris, Ink, Mouth, Teeth, Hair, HairGlint, Background
 };
 
 bool IsGenericSlot(FString Name)
@@ -84,8 +84,8 @@ EPart Classify(const FString& Hint)
 
     // Do not confuse accessories or the scalp with the face, hair or eyes.
     if (Has({TEXT("lens"), TEXT("렌즈"), TEXT("鏡片"), TEXT("镜片"), TEXT("レンズ")})) return EPart::Lens;
-    if (Has({TEXT("glasses"), TEXT("eyewear"), TEXT("eyeglass"), TEXT("calvarium"), TEXT("facemask"), TEXT("scalp"),
-             TEXT("眼鏡"), TEXT("眼镜"), TEXT("안경")})) return EPart::Body;
+    if (Has({TEXT("glasses"), TEXT("eyewear"), TEXT("eyeglass"), TEXT("眼鏡"), TEXT("眼镜"), TEXT("안경")})) return EPart::Eyewear;
+    if (Has({TEXT("calvarium"), TEXT("facemask"), TEXT("scalp")})) return EPart::Body;
     if (Has({TEXT("hairpin"), TEXT("hairclip"), TEXT("hairband"), TEXT("accessory"), TEXT("ornament"), TEXT("brooch"), TEXT("jewel"),
              TEXT("metal"), TEXT("buckle"), TEXT("button"), TEXT("髪飾"), TEXT("发卡"), TEXT("发饰"), TEXT("饰"), TEXT("飾"),
              TEXT("보석"), TEXT("금속"), TEXT("장식")})) return EPart::Trim;
@@ -256,29 +256,22 @@ void SetPartDefaults(MIC* Instance, EPart Role)
     {
         case EPart::Face: case EPart::Skin:
             Tint({1.f,0.89f,0.84f});
-            Scalar("Specular", 0.045f);
             break;
         case EPart::Lens:
-            Scalar("LensClarity", 0.72f);
+            // Clear enough to read the eyes, while the glass itself stays visible.
+            Scalar("LensClarity", 0.35f);
             Scalar("Specular", 0.08f);
-            Scalar("RimStrength", 0.012f);
             break;
         case EPart::Iris:
             Scalar("RimStrength", 0.f);
-            Scalar("Specular", 0.01f);
             break;
         case EPart::Eye: case EPart::Ink: case EPart::Teeth: case EPart::Mouth:
             if (Role == EPart::Ink) Tint({0.72f,0.60f,0.62f});
             if (Role == EPart::Mouth) Tint({0.77f,0.51f,0.54f});
             if (Role == EPart::Teeth) Tint({0.76f,0.69f,0.70f});
             Scalar("RimStrength", 0.f);
-            Scalar("Specular", 0.01f);
-            break;
-        case EPart::Hair:
-            Tint({0.78f,0.84f,0.98f});
             break;
         case EPart::Cloth:
-            Scalar("Specular", 0.11f);
             Scalar("Roughness", 0.74f);
             break;
         case EPart::Trim:
@@ -407,6 +400,13 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
                 MEL::SetMaterialInstanceScalarParameterValue(Instance, "IrisDefinition", 1.f);
             }
             MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowStrength", 1.f);
+        }
+        if (bHull && Role == EPart::Eyewear)
+        {
+            // A frame is a few millimetres thick and sits close to the face. From a distance, a
+            // stroke measured in pixels outgrows it and the depth bias sinks its lower rim into the skin.
+            MEL::SetMaterialInstanceScalarParameterValue(Instance, "OutlineMaxWidth", 0.06f);
+            MEL::SetMaterialInstanceScalarParameterValue(Instance, "OutlineDepthBias", 0.2f);
         }
         if (bHull)
         {

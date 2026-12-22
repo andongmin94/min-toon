@@ -18,7 +18,7 @@ struct MINTOONEDITOR_API FMinToonSettings
     float Roughness = 0.6f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="MinToon", meta=(ClampMin="0", ClampMax="1"))
-    float Specular = 0.35f;
+    float Specular = 0.f;
 
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="MinToon", meta=(ClampMin="-1", ClampMax="1"))
     float Anisotropy = 0.f;
