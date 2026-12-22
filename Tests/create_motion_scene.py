@@ -2,7 +2,7 @@
 
 Needs /Game/MinToonVRM (Tests/create_vrm_scene.py) and the engine's template mannequin copied to
 /Game/Characters/Mannequins (from Engine Templates/TemplateResources/High/Characters/Content).
-Retargets template animations to the VRM with IK Rig auto-retargeting, then keys a sun sweep and
+Retargets template animations to the VRM through its humanoid bone table, then keys a sun sweep and
 an orbiting, dollying camera so shading and outlines change every frame. Writes a Movie Render
 Queue config for command-line rendering (see README). Content goes to /Game/MinToonMotion.
 This builds material for visual review; it is not a test result on its own.
@@ -42,6 +42,46 @@ def _create(name, path, cls, factory):
     return asset
 
 
+def _humanoid_bones(mesh):
+    """VRM humanoid name -> bone name, from the meta object VRM4U stores beside the mesh."""
+    folder = mesh.get_path_name().rsplit("/", 1)[0]
+    meta = next((data.get_asset() for data in unreal.AssetRegistryHelpers.get_asset_registry().get_assets_by_path(folder)
+                 if str(data.asset_class_path.asset_name) == "VrmMetaObject"), None)
+    if meta is None:
+        raise RuntimeError(f"No VRM4U meta object beside {mesh.get_path_name()}.")
+    return {str(key): str(bone) for key, bone in meta.get_editor_property("humanoid_bone_table").items() if str(bone)}
+
+
+def _vrm_chains(mesh):
+    """Retarget root and chains, named like the mannequin's.
+
+    The engine's skeleton templates find only the arms, head and feet of a VRM, which leaves the
+    hips, spine and legs in the reference pose.
+    """
+    bones = _humanoid_bones(mesh)
+    chains = [("Spine", "spine", "upperChest" if "upperChest" in bones else "chest"),
+              ("Neck", "neck", "neck"), ("Head", "head", "head")]
+    for side in ("Left", "Right"):
+        key = side.lower()
+        chains += [(side + "Clavicle", key + "Shoulder", key + "Shoulder"), (side + "Arm", key + "UpperArm", key + "Hand"),
+                   (side + "Leg", key + "UpperLeg", key + "Foot"), (side + "Foot", key + "Toes", key + "Toes")]
+        for chain, finger in (("Thumb", "Thumb"), ("Index", "Index"), ("Middle", "Middle"), ("Ring", "Ring"), ("Pinky", "Little")):
+            chains.append((side + chain, f"{key}{finger}Proximal", f"{key}{finger}Distal"))
+    return bones["hips"], [(name, bones[a], bones[b]) for name, a, b in chains if a in bones and b in bones]
+
+
+def _vrm_rig(name, mesh):
+    rig = _create(name, ROOT + "/Retarget", unreal.IKRigDefinition, unreal.IKRigDefinitionFactory())
+    controller = unreal.IKRigController.get_controller(rig)
+    controller.set_skeletal_mesh(mesh)
+    root, chains = _vrm_chains(mesh)
+    if not controller.set_retarget_root(root):
+        raise RuntimeError(f"Could not use {root} as the retarget root.")
+    for chain, start, end in chains:
+        controller.add_retarget_chain(chain, start, end, "")
+    return rig
+
+
 def _ik_rig(name, mesh):
     rig = _create(name, ROOT + "/Retarget", unreal.IKRigDefinition, unreal.IKRigDefinitionFactory())
     controller = unreal.IKRigController.get_controller(rig)
@@ -56,13 +96,16 @@ def _retarget(source_mesh, target_mesh):
     retargeter = _create("RTG_Mannequin_To_VRM", ROOT + "/Retarget", unreal.IKRetargeter, unreal.IKRetargetFactory())
     controller = unreal.IKRetargeterController.get_controller(retargeter)
     controller.set_ik_rig(unreal.RetargetSourceOrTarget.SOURCE, _ik_rig("IK_Mannequin", source_mesh))
-    controller.set_ik_rig(unreal.RetargetSourceOrTarget.TARGET, _ik_rig("IK_VRM", target_mesh))
+    controller.set_ik_rig(unreal.RetargetSourceOrTarget.TARGET, _vrm_rig("IK_VRM", target_mesh))
     controller.add_default_ops()
     controller.assign_ik_rig_to_all_ops(unreal.RetargetSourceOrTarget.SOURCE, controller.get_ik_rig(unreal.RetargetSourceOrTarget.SOURCE))
     controller.assign_ik_rig_to_all_ops(unreal.RetargetSourceOrTarget.TARGET, controller.get_ik_rig(unreal.RetargetSourceOrTarget.TARGET))
     controller.auto_map_chains(unreal.AutoMapChainType.FUZZY, True)
-    # The VRM rests in T-pose and the mannequin in A-pose; align target chains to the source.
-    controller.auto_align_all_bones(unreal.RetargetSourceOrTarget.TARGET)
+    # The VRM rests in T-pose and the mannequin in A-pose; align the target's limbs to the source.
+    # Both torsos rest upright. Matching the mannequin's curved spine would bend the VRM forward.
+    torso = ("hips", "spine", "chest", "upperChest", "neck", "head", "leftEye", "rightEye", "jaw")
+    limbs = [bone for key, bone in _humanoid_bones(target_mesh).items() if key not in torso]
+    controller.auto_align_bones(limbs, unreal.RetargetAutoAlignMethod.CHAIN_TO_CHAIN, unreal.RetargetSourceOrTarget.TARGET)
     unreal.EditorAssetLibrary.save_loaded_asset(retargeter, only_if_is_dirty=False)
 
     sources = [unreal.EditorAssetLibrary.find_asset_data(f"{MANNEQUIN}/{path}") for path, _ in CLIPS]
