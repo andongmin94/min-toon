@@ -42,7 +42,7 @@ void StylizeSelected()
         if (Actor && Actor->FindComponentByClass<UMeshComponent>())
         {
             FString Error;
-            UMinToonLibrary::StylizeActor(Actor, Root, FString(), true, Error);
+            UMinToonLibrary::StylizeActor(Actor, Root / TEXT("V12"), FString(), true, Error);
             if (!Error.IsEmpty())
             {
                 Report(Error);
@@ -91,7 +91,7 @@ private:
             LOCTEXT("CreateTip", "Create a profile, material and instance in /Game/MinToon."),
             FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(CreateStarter)));
         Section.AddMenuEntry("MinToon.StylizeSelected", LOCTEXT("Style", "Stylize selected actors"),
-            LOCTEXT("StyleTip", "Apply toon materials and per-slot outlines to selected actors."),
+            LOCTEXT("StyleTip", "Apply per-slot materials and outlines from /Game/MinToon/V12."),
             FSlateIcon(), FUIAction(FExecuteAction::CreateStatic(StylizeSelected)));
         Section.AddMenuEntry("MinToon.LightingPreset", LOCTEXT("Lights", "Apply lighting preset"),
             LOCTEXT("LightsTip", "Add or tune sun, sky, fog and post process for this level."),

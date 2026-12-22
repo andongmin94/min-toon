@@ -51,14 +51,92 @@ FString AssetName(const FString& Text)
     return Name;
 }
 
-FString SlotPart(const FString& Slot)
+// Texture atlases can be shared by hair, clothing and eyes. Classify the slot itself.
+enum class EPart : uint8
 {
-    if (Slot.Contains(TEXT("hair"))) return TEXT("Hair");
-    for (const TCHAR* Hint : {TEXT("face"), TEXT("eye"), TEXT("mouth"), TEXT("brow"), TEXT("lash"), TEXT("teeth"), TEXT("tongue")})
+    Body, Cloth, Trim, Skin, Lens, Face, Eye, Iris, Ink, Mouth, Teeth, Hair, HairGlint, Background
+};
+
+bool IsGenericSlot(FString Name)
+{
+    if (Name == TEXT("None")) return true;
+    Name.RemoveFromStart(TEXT("Material"));
+    Name.RemoveFromStart(TEXT("Slot"));
+    Name.RemoveFromStart(TEXT("_"));
+    return Name.IsEmpty() || Name.IsNumeric();
+}
+
+EPart Classify(const FString& Hint)
+{
+    FString Name = Hint.ToLower();
+    Name.RemoveFromStart(TEXT("mi_"));
+    Name.RemoveFromStart(TEXT("mat_"));
+    Name.RemoveFromStart(TEXT("m_"));
+    Name.RemoveFromStart(TEXT("material_"));
+    Name.RemoveFromStart(TEXT("slot_"));
+    Name.ReplaceInline(TEXT("_"), TEXT(""));
+    Name.ReplaceInline(TEXT(" "), TEXT(""));
+    const auto Has = [&](std::initializer_list<const TCHAR*> Tokens)
     {
-        if (Slot.Contains(Hint)) return TEXT("Face");
+        for (const TCHAR* Token : Tokens) if (Name.Contains(Token, ESearchCase::CaseSensitive)) return true;
+        return false;
+    };
+
+    // Do not confuse accessories or the scalp with the face, hair or eyes.
+    if (Has({TEXT("lens"), TEXT("렌즈"), TEXT("鏡片"), TEXT("镜片"), TEXT("レンズ")})) return EPart::Lens;
+    if (Has({TEXT("glasses"), TEXT("eyewear"), TEXT("eyeglass"), TEXT("calvarium"), TEXT("facemask"), TEXT("scalp"),
+             TEXT("眼鏡"), TEXT("眼镜"), TEXT("안경")})) return EPart::Body;
+    if (Has({TEXT("hairpin"), TEXT("hairclip"), TEXT("hairband"), TEXT("accessory"), TEXT("ornament"), TEXT("brooch"), TEXT("jewel"),
+             TEXT("metal"), TEXT("buckle"), TEXT("button"), TEXT("髪飾"), TEXT("发卡"), TEXT("发饰"), TEXT("饰"), TEXT("飾"),
+             TEXT("보석"), TEXT("금속"), TEXT("장식")})) return EPart::Trim;
+    if (Has({TEXT("brow"), TEXT("lash"), TEXT("eyeline"), TEXT("eyelid"), TEXT("眉"), TEXT("睫"),
+             TEXT("まつげ"), TEXT("まつ毛"), TEXT("二重"), TEXT("눈썹"), TEXT("아이라인"), TEXT("アイライン")})) return EPart::Ink;
+    if (Has({TEXT("teeth"), TEXT("tooth"), TEXT("fang"), TEXT("歯"), TEXT("齿"), TEXT("齒"),
+             TEXT("치아"), TEXT("이빨")})) return EPart::Teeth;
+    if (Name == TEXT("입") || Name == TEXT("口") ||
+        Has({TEXT("mouth"), TEXT("tongue"), TEXT("lips"), TEXT("口内"), TEXT("口腔"), TEXT("舌"),
+             TEXT("唇"), TEXT("입술"), TEXT("입안"), TEXT("혀")})) return EPart::Mouth;
+    if (Has({TEXT("hair"), TEXT("bangs"), TEXT("髪"), TEXT("髮"), TEXT("头发"), TEXT("前发"), TEXT("后发"),
+             TEXT("머리카락"), TEXT("앞머리"), TEXT("뒷머리"), TEXT("헤어")}) || Name == TEXT("发") || Name == TEXT("发+"))
+    {
+        // PMX '+': a separate specular layer drawn over the same hair geometry.
+        if (Name.EndsWith(TEXT("+")) || Has({TEXT("glint"), TEXT("shine"), TEXT("gloss"), TEXT("highlight"), TEXT("光沢"),
+                                             TEXT("高光"), TEXT("ハイライト"), TEXT("하이라이트")})) return EPart::HairGlint;
+        return EPart::Hair;
     }
-    return TEXT("Body");
+    if (Has({TEXT("eyewhite"), TEXT("sclera"), TEXT("白目"), TEXT("眼白"), TEXT("흰자"),
+             TEXT("eyehighlight"), TEXT("아이하이라이트"), TEXT("瞳ハイライト"), TEXT("瞳高光")}))
+        return EPart::Eye;
+    if (Name == TEXT("目") || Name == TEXT("眼") || Name == TEXT("눈")
+        || Has({TEXT("iris"), TEXT("pupil"), TEXT("瞳"), TEXT("黒目"), TEXT("黑目"), TEXT("虹彩"), TEXT("눈동자"), TEXT("홍채")}))
+        return EPart::Iris;
+    if (Has({TEXT("eye"), TEXT("星目"), TEXT("眼睛"), TEXT("アイホワイト")})) return EPart::Eye;
+    if ((Name.StartsWith(TEXT("颜")) || Name.StartsWith(TEXT("顔")) || Name.StartsWith(TEXT("顏")))
+        && Name.Len() > 1 && Name.Mid(1).IsNumeric()) return EPart::Eye;
+    if (Name == TEXT("颜") || Name == TEXT("顔") || Name == TEXT("顏") || Name.StartsWith(TEXT("face"))
+        || Name.Contains(TEXT("faceskin")) || Has({TEXT("脸"), TEXT("臉"), TEXT("얼굴")})) return EPart::Face;
+    if (Has({TEXT("skin"), TEXT("neck"), TEXT("肌"), TEXT("피부")})) return EPart::Skin;
+    if (Has({TEXT("cloth"), TEXT("shirt"), TEXT("coat"), TEXT("skirt"), TEXT("dress"), TEXT("pants"),
+             TEXT("jacket"), TEXT("服"), TEXT("袖"), TEXT("裙"), TEXT("裤"), TEXT("의상"), TEXT("옷")})) return EPart::Cloth;
+    return EPart::Body;
+}
+
+FString StyleName(EPart Role)
+{
+    switch (Role)
+    {
+        case EPart::Face: case EPart::Eye: case EPart::Iris: case EPart::Ink:
+        case EPart::Mouth: case EPart::Teeth: return TEXT("Face");
+        case EPart::Hair: case EPart::HairGlint: return TEXT("Hair");
+        case EPart::Background: return TEXT("Background");
+        default: return TEXT("Body");
+    }
+}
+
+bool NeedsHull(EPart Role)
+{
+    return Role != EPart::Eye && Role != EPart::Iris && Role != EPart::Ink
+        && Role != EPart::Mouth && Role != EPart::Teeth && Role != EPart::HairGlint;
 }
 
 FName Pick(const TArray<FName>& Names, std::initializer_list<const TCHAR*> Hints)
@@ -77,14 +155,6 @@ FName Pick(const TArray<FName>& Names, std::initializer_list<const TCHAR*> Hints
     return NAME_None;
 }
 
-bool IsFaceSkin(const FString& Name)
-{
-    if (!Name.Contains(TEXT("Face"))) return false;
-    for (const TCHAR* Detail : {TEXT("Eye"), TEXT("Brow"), TEXT("Mouth"), TEXT("Lash"), TEXT("Calvarium"), TEXT("Teeth"), TEXT("Tongue")})
-        if (Name.Contains(Detail)) return false;
-    return true;
-}
-
 bool IsTransparent(const UMaterialInterface* Source)
 {
     if (!Source) return false;
@@ -99,14 +169,134 @@ void CopyClip(UMaterialInterface* Source, MIC* Target)
     Overrides.OpacityMaskClipValue = Source->GetOpacityMaskClipValue();
 }
 
-void CopyLook(UMaterialInterface* Source, MIC* Target)
+// Only accept assigned maps. MToon parents also expose placeholder textures on unused inputs.
+UTexture2D* AssignedTexture(UMaterialInterface* Source, std::initializer_list<FName> Names)
+{
+    for (FName Name : Names)
+    {
+        UTexture* Value = nullptr;
+        if (Source->GetTextureParameterValue(Name, Value, true) && Value && !Value->IsCurrentlyVirtualTextured())
+        {
+            if (auto* Texture = Cast<UTexture2D>(Value)) return Texture;
+        }
+    }
+    return nullptr;
+}
+
+UTexture2D* AssignedAlbedo(UMaterialInterface* Source)
+{
+    return AssignedTexture(Source, {"mtoon_tex_MainTex", "gltf_tex_diffuse", "BaseColorTexture", "BaseColor", "Albedo", "Diffuse"});
+}
+
+UTexture2D* SourceFaceMask(UMaterialInterface* Source)
+{
+    if (!Source) return nullptr;
+    if (auto* Field = AssignedTexture(Source, {"SourceFaceSDF", "FaceSDF"}))
+    {
+        if (Field->SRGB || Field->CompressionSettings == TC_Masks) return Field;
+    }
+    // Some VRMs carry a packed face map in a UV or rim slot. Ordinary masks must stay out.
+    for (FName Input : {FName("mtoon_tex_UvAnimMaskTexture"), FName("mtoon_tex_UvAnimationMask"),
+                        FName("mtoon_tex_RimTexture"), FName("mtoon_tex_RimMultiply")})
+    {
+        auto* Field = AssignedTexture(Source, {Input});
+        if (!Field || !Field->SRGB) continue;
+        const FString Name = Field->GetName().Replace(TEXT("_"), TEXT(""));
+        if (Name.Contains(TEXT("FaceSDF")) || Name.Contains(TEXT("SDFFace"))) return Field;
+    }
+    return nullptr;
+}
+
+void CopySurface(UMaterialInterface* Source, MIC* Target)
+{
+    if (auto* Normal = AssignedTexture(Source, {"mtoon_tex_BumpMap", "mtoon_tex_Normal", "gltf_tex_normal", "NormalTexture", "NormalMap"}))
+    {
+        if (Normal->IsNormalMap())
+        {
+            float Scale = 1.f;
+            if (!Source->GetScalarParameterValue(FName("mtoon_BumpScale"), Scale, true)
+                && !Source->GetScalarParameterValue(FName("mtoon_NormalScale"), Scale, true))
+                Source->GetScalarParameterValue(FName("NormalStrength"), Scale);
+            MEL::SetMaterialInstanceTextureParameterValue(Target, "NormalTexture", Normal);
+            MEL::SetMaterialInstanceScalarParameterValue(Target, "NormalStrength", Scale);
+        }
+    }
+    if (auto* MatCap = AssignedTexture(Source, {"mtoon_tex_SphereAdd", "mtoon_tex_MatCap", "MatCapTexture"}))
+    {
+        if (MatCap->SRGB)
+        {
+            float Strength = 1.f;
+            Source->GetScalarParameterValue(FName("MatCapStrength"), Strength);
+            MEL::SetMaterialInstanceTextureParameterValue(Target, "MatCapTexture", MatCap);
+            MEL::SetMaterialInstanceScalarParameterValue(Target, "MatCapStrength", Strength);
+        }
+    }
+
+    FLinearColor Rim;
+    if (Source->GetVectorParameterValue(FName("mtoon_RimColor"), Rim, true))
+    {
+        const bool bRim = !Rim.IsAlmostBlack();
+        MEL::SetMaterialInstanceScalarParameterValue(Target, "RimStrength", bRim ? 1.f : 0.f);
+        if (bRim)
+        {
+            MEL::SetMaterialInstanceVectorParameterValue(Target, "RimColor", Rim);
+            float Power;
+            if (Source->GetScalarParameterValue(FName("mtoon_RimFresnelPower"), Power, true))
+                MEL::SetMaterialInstanceScalarParameterValue(Target, "RimPower", Power);
+        }
+    }
+}
+
+// Keep the imported albedo/tint editable independently of the part's color grade.
+void SetPartDefaults(MIC* Instance, EPart Role)
+{
+    auto Scalar = [&](FName Key, float Value) { MEL::SetMaterialInstanceScalarParameterValue(Instance, Key, Value); };
+    auto Tint = [&](FLinearColor Value) { MEL::SetMaterialInstanceVectorParameterValue(Instance, "StyleTint", Value); };
+    switch (Role)
+    {
+        case EPart::Face: case EPart::Skin:
+            Tint({1.f,0.89f,0.84f});
+            Scalar("Specular", 0.045f);
+            break;
+        case EPart::Lens:
+            Scalar("LensClarity", 0.72f);
+            Scalar("Specular", 0.08f);
+            Scalar("RimStrength", 0.012f);
+            break;
+        case EPart::Iris:
+            Scalar("RimStrength", 0.f);
+            Scalar("Specular", 0.01f);
+            break;
+        case EPart::Eye: case EPart::Ink: case EPart::Teeth: case EPart::Mouth:
+            if (Role == EPart::Ink) Tint({0.72f,0.60f,0.62f});
+            if (Role == EPart::Mouth) Tint({0.77f,0.51f,0.54f});
+            if (Role == EPart::Teeth) Tint({0.76f,0.69f,0.70f});
+            Scalar("RimStrength", 0.f);
+            Scalar("Specular", 0.01f);
+            break;
+        case EPart::Hair:
+            Tint({0.78f,0.84f,0.98f});
+            break;
+        case EPart::Cloth:
+            Scalar("Specular", 0.11f);
+            Scalar("Roughness", 0.74f);
+            break;
+        case EPart::Trim:
+            Scalar("Specular", 0.52f);
+            Scalar("Roughness", 0.34f);
+            break;
+        default: break;
+    }
+}
+
+void CopyLook(UMaterialInterface* Source, MIC* Target, bool bAdditive)
 {
     TArray<FName> Names;
     MEL::GetTextureParameterNames(Source, Names);
     const FName TextureName = Pick(Names, {TEXT("mtoon_tex_MainTex"), TEXT("gltf_tex_diffuse"),
         TEXT("BaseColorTexture"), TEXT("BaseColor"), TEXT("Albedo"), TEXT("Diffuse")});
-    UTexture* Texture = nullptr;
-    if (!TextureName.IsNone()) Source->GetTextureParameterValue(TextureName, Texture);
+    UTexture* Texture = AssignedAlbedo(Source);
+    if (!Texture && !TextureName.IsNone()) Source->GetTextureParameterValue(TextureName, Texture);
     if (!Texture)
     {
         for (UTexture* Used : MEL::GetUsedTextures(Source->GetMaterial()))
@@ -116,6 +306,8 @@ void CopyLook(UMaterialInterface* Source, MIC* Target)
     }
     if (Texture) MEL::SetMaterialInstanceTextureParameterValue(Target, "BaseColorTexture", Texture);
 
+    if (bAdditive) return;
+    CopySurface(Source, Target);
     Names.Reset();
     MEL::GetVectorParameterNames(Source, Names);
     const FName TintName = Pick(Names, {TEXT("mtoon_Color"), TEXT("gltf_basecolor"), TEXT("BaseColor"), TEXT("Color"), TEXT("Tint")});
@@ -161,7 +353,8 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
     auto* EditorAssets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
     TArray<UObject*> Created;
     auto InstanceFor = [&](const FString& Name, const FString& Key, UMaterialInterface* Source,
-                           bool bHull, const FString& Style, UTexture2D* Mask = nullptr) -> MIC*
+                           bool bHull, EPart Role, UTexture2D* Mask = nullptr,
+                           UTexture2D* Authored = nullptr) -> MIC*
     {
         const FString Path = Folder / Name;
         if (EditorAssets->DoesAssetExist(Path))
@@ -178,20 +371,50 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
         TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
         MIC* Instance = MinToon::CreateInstance(Folder, Name, CastChecked<UMaterialInterface>(Library[Key]));
         if (!Instance) { Error = TEXT("Cannot create ") + Path; return nullptr; }
-        if (!bHull && Source) CopyLook(Source, Instance);
+        if (!bHull && Source)
+        {
+            CopyLook(Source, Instance, Role == EPart::HairGlint);
+            if (Role != EPart::HairGlint) SetPartDefaults(Instance, Role);
+        }
         if (Key == TEXT("M_Translucent"))
         {
             MEL::SetMaterialInstanceToonProfileParameterValue(Instance, "ToonProfile",
-                CastChecked<UToonProfile>(Library[TEXT("TP_") + Style]));
+                CastChecked<UToonProfile>(Library[TEXT("TP_") + StyleName(Role)]));
         }
-        if (Mask)
+        if (bHull && Mask)
         {
-            MEL::SetMaterialInstanceTextureParameterValue(Instance, "FaceSDF", Mask);
+            MEL::SetMaterialInstanceTextureParameterValue(Instance, "OutlineWidthTexture", Mask);
+            // A width map often protects pre-painted contours and fine facial features.
+            // Keep the hull behind these layers, especially on a close-up.
+            if (Role == EPart::Face) MEL::SetMaterialInstanceScalarParameterValue(Instance, "OutlineDepthBias", 3.6f);
+        }
+        else if (Mask && Role == EPart::Iris)
+        {
+            MEL::SetMaterialInstanceTextureParameterValue(Instance, "IrisCoordinates", Mask);
+            MEL::SetMaterialInstanceScalarParameterValue(Instance, "IrisDefinition", 1.f);
+        }
+        else if (Mask || Authored)
+        {
+            if (Authored)
+            {
+                MEL::SetMaterialInstanceTextureParameterValue(Instance, Authored->SRGB ? "SourceFaceSDF" : "FaceSDF", Authored);
+                if (Authored->SRGB) MEL::SetMaterialInstanceScalarParameterValue(Instance, "UseSourceFaceSDF", 1.f);
+            }
+            if (Mask)
+            {
+                MEL::SetMaterialInstanceTextureParameterValue(Instance, "FaceSDF", Mask);
+                MEL::SetMaterialInstanceScalarParameterValue(Instance, "LipLineStrength", 0.86f);
+                MEL::SetMaterialInstanceScalarParameterValue(Instance, "IrisDefinition", 1.f);
+            }
             MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowStrength", 1.f);
         }
-        if (bHull && Source->GetBlendMode() == BLEND_Masked)
+        if (bHull)
         {
-            CopyClip(Source, Instance);
+            if (Source->GetBlendMode() == BLEND_Masked)
+            {
+                CopyClip(Source, Instance);
+                MEL::SetMaterialInstanceScalarParameterValue(Instance, "OutlineUseAlpha", 1.f);
+            }
             UTexture* Texture = nullptr;
             if (Source->GetTextureParameterValue(FName("BaseColorTexture"), Texture) && Texture)
                 MEL::SetMaterialInstanceTextureParameterValue(Instance, "BaseColorTexture", Texture);
@@ -200,66 +423,118 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
         Created.Add(Instance);
         return Instance;
     };
+    // Do not leave the actor half converted if a later slot conflicts or a
+    // package cannot be saved. Apply the bindings only after all saves succeed.
+    struct FBindings
+    {
+        UMeshComponent* Mesh;
+        TArray<UMaterialInterface*> Slots;
+        TArray<TObjectPtr<UMaterialInterface>> Overlays;
+    };
+    TArray<FBindings> Pending;
     for (UMeshComponent* Mesh : Components)
     {
         const auto Slots = Mesh->GetMaterialSlotNames();
         const auto Materials = Mesh->GetMaterials();
-        TArray<TObjectPtr<UMaterialInterface>> Overlays;
-        Mesh->Modify();
+        FBindings& Bindings = Pending.AddDefaulted_GetRef();
+        Bindings.Mesh = Mesh;
+        auto* Skinned = Cast<USkeletalMeshComponent>(Mesh);
+        const USkeletalMesh* Asset = Skinned ? Skinned->GetSkeletalMeshAsset() : nullptr;
         for (int32 I = 0; I < Materials.Num(); ++I)
         {
             const FString Slot = Slots.IsValidIndex(I) ? Slots[I].ToString() : FString::Printf(TEXT("Slot%d"), I);
-            const FString Style = !Part.IsEmpty() ? Part : Mesh->IsA<USkeletalMeshComponent>() ? SlotPart(Slot) : TEXT("Background");
             const FString Name = FString::Printf(TEXT("MI_%s_%02d_%s"), *AssetName(Mesh->GetName()), I, *AssetName(Slot));
+            // A generated instance has a different name and may now have an explicit white texture.
+            // Remember only hints that cannot be reconstructed from the slot alone.
+            static const FName HintTag(TEXT("MinToon.SlotHint"));
+            FString Hint = Slot;
+            if (Skinned && Materials[I])
+            {
+                if (Materials[I]->GetPackage()->GetName() == (Folder / Name))
+                {
+                    const FString SavedHint = EditorAssets->GetMetadataTag(Materials[I], HintTag);
+                    if (!SavedHint.IsEmpty()) Hint = SavedHint;
+                }
+                else if (IsGenericSlot(Slot)) Hint = Materials[I]->GetName();
+            }
+            EPart Role = Skinned ? Classify(Hint) : EPart::Background;
+            // An inherited white placeholder must not turn a hair slot into a luminous shell.
+            if (Role == EPart::HairGlint && (!Materials[I] || !AssignedAlbedo(Materials[I])))
+            {
+                Role = EPart::Hair;
+                Hint = TEXT("Hair");
+            }
+            if (!Part.IsEmpty() && Part != StyleName(Role))
+            {
+                Role = Part == TEXT("Hair") ? EPart::Hair : Part == TEXT("Background") ? EPart::Background
+                    : Part == TEXT("Face") ? EPart::Face : EPart::Body;
+            }
+            const FString Style = StyleName(Role);
             const bool bTransparent = IsTransparent(Materials[I]);
             UTexture2D* Mask = nullptr;
-            if (!bTransparent && Style == TEXT("Face") && (IsFaceSkin(Slot) || (!Part.IsEmpty() && Materials.Num() == 1)))
+            UTexture2D* Authored = nullptr;
+            if (Role == EPart::Iris || (!bTransparent && Role == EPart::Face))
             {
-                if (auto* Skinned = Cast<USkeletalMeshComponent>(Mesh))
+                const bool bIris = Role == EPart::Iris;
+                if (!bIris) Authored = SourceFaceMask(Materials[I]);
+                // Authored sRGB shadows leave the linear mask free for lip and eye details.
+                if (Asset && (!Authored || Authored->SRGB))
                 {
-                    if (const USkeletalMesh* Asset = Skinned->GetSkeletalMeshAsset())
+                    const FString Type = bIris ? TEXT("Iris") : TEXT("FaceSDF");
+                    const FString MaskFolder = Root / Type;
+                    const FString MaskName = FString::Printf(TEXT("T_%s_%s_%08X_%02d"), *Type,
+                        *AssetName(Asset->GetName()), FCrc::StrCrc32(*Asset->GetPathName()), I);
+                    const FString Path = MaskFolder / MaskName;
+                    if (EditorAssets->DoesAssetExist(Path))
                     {
-                        const FString MaskFolder = Root / TEXT("FaceSDF");
-                        const FString MaskName = FString::Printf(TEXT("T_FaceSDF_%s_%08X_%02d"),
-                            *AssetName(Asset->GetName()), FCrc::StrCrc32(*Asset->GetPathName()), I);
-                        const FString Path = MaskFolder / MaskName;
-                        if (EditorAssets->DoesAssetExist(Path))
-                        {
-                            Mask = Cast<UTexture2D>(EditorAssets->LoadAsset(Path));
-                            if (!Mask) { Error = TEXT("Expected a face mask at ") + Path; return {}; }
-                        }
-                        else
-                        {
-                            TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
-                            Mask = MinToon::CreateFaceMask(MaskFolder, MaskName, Asset, I, Error);
-                            if (!Mask || !MinToon::Save({Mask}, Error)) return {};
-                        }
+                        Mask = Cast<UTexture2D>(EditorAssets->LoadAsset(Path));
+                        if (!Mask) { Error = TEXT("Expected a mask at ") + Path; return {}; }
+                    }
+                    else
+                    {
+                        TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+                        Mask = MinToon::CreateFaceMask(MaskFolder, MaskName, Asset, I, Error, bIris);
+                        if (!Mask || !MinToon::Save({Mask}, Error)) return {};
                     }
                 }
             }
-            const FString Key = bTransparent ? TEXT("M_Translucent") : TEXT("M_") + Style;
-            MIC* Material = InstanceFor(Name, Key, Materials[I], false, Style, Mask);
+            const FString Key = Role == EPart::HairGlint ? TEXT("M_HairGlint") :
+                Role == EPart::Iris ? (bTransparent ? TEXT("M_IrisTranslucent") : TEXT("M_Iris")) :
+                bTransparent ? TEXT("M_Translucent") : TEXT("M_") + Style;
+            MIC* Material = InstanceFor(Name, Key, Materials[I], false, Role, Mask, Authored);
             if (!Material) return {};
-            Mesh->SetMaterial(I, Material);
+            if (Hint != Slot && Created.Contains(Material))
+                EditorAssets->SetMetadataTag(Material, HintTag, Hint);
+            Bindings.Slots.Add(Material);
             if (bOutline)
             {
-                // A masked back-face hull would show through glass. Keep the slot indices aligned.
-                if (bTransparent)
+                // A second stroke on painted eye and mouth details obscures the artwork.
+                if (bTransparent || !NeedsHull(Role))
                 {
-                    Overlays.Add(nullptr);
+                    Bindings.Overlays.Add(nullptr);
                     continue;
                 }
-                MIC* Outline = InstanceFor(Name + TEXT("_Outline"), TEXT("MI_Outline_") + Style, Material, true, Style);
+                UTexture2D* WidthMask = Materials[I] ? AssignedTexture(Materials[I],
+                    {"mtoon_tex_OutlineWidthTexture", "mtoon_tex_OutlineWidthMultiply"}) : nullptr;
+                MIC* Outline = InstanceFor(Name + TEXT("_Outline"), TEXT("MI_Outline_") + Style, Material, true, Role,
+                    WidthMask && WidthMask->SRGB ? WidthMask : nullptr);
                 if (!Outline) return {};
-                Overlays.Add(Outline);
+                Bindings.Overlays.Add(Outline);
             }
         }
-        Mesh->SetOverlayMaterial(nullptr);
-        Mesh->EmptyMaterialSlotsOverlayMaterial();
-        Mesh->ApplyMaterialSlotsOverlayMaterial(Overlays);
-        Mesh->MarkRenderStateDirty();
     }
     if (!MinToon::Save(Created, Error)) return {};
+    for (const FBindings& Bindings : Pending)
+    {
+        UMeshComponent* Mesh = Bindings.Mesh;
+        Mesh->Modify();
+        for (int32 I = 0; I < Bindings.Slots.Num(); ++I)
+            Mesh->SetMaterial(I, Bindings.Slots[I]);
+        Mesh->SetOverlayMaterial(nullptr);
+        Mesh->EmptyMaterialSlotsOverlayMaterial();
+        Mesh->ApplyMaterialSlotsOverlayMaterial(Bindings.Overlays);
+        Mesh->MarkRenderStateDirty();
+    }
     UE_LOG(LogTemp, Display, TEXT("MinToon: stylized %s (%d new instances)."), *Actor->GetActorLabel(), Created.Num());
     return Created;
 }
@@ -294,7 +569,8 @@ FString UMinToonLibrary::ApplyLightingPreset()
     Key->SetMobility(EComponentMobility::Movable);
     Key->SetAtmosphereSunLight(true);
     Key->SetLightSourceAngle(0.35f);
-    Key->SetLightColor(FLinearColor(1.f,0.95f,0.88f));
+    // Balance the warm atmospheric transmittance at the preset's sun elevation.
+    Key->SetLightColor(FLinearColor(0.74f,0.84f,1.f));
     Fill->Modify();
     Fill->SetMobility(EComponentMobility::Movable);
     Fill->SetRealTimeCapture(true);
@@ -309,8 +585,8 @@ FString UMinToonLibrary::ApplyLightingPreset()
     S.bOverride_BloomIntensity = S.bOverride_ColorSaturation = S.bOverride_ColorContrast = true;
     S.bOverride_VignetteIntensity = S.bOverride_FilmGrainIntensity = true;
     S.BloomIntensity = 0.6f;
-    S.ColorSaturation = FVector4(1.08,1.08,1.08,1.0);
-    S.ColorContrast = FVector4(0.95,0.95,0.95,1.0);
+    S.ColorSaturation = FVector4(1.40,1.40,1.40,1.0);
+    S.ColorContrast = FVector4(1.04,1.04,1.04,1.0);
     S.VignetteIntensity = 0.25f;
     S.FilmGrainIntensity = 0.f;
     Volume->PostEditChange();

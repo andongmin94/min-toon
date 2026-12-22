@@ -61,6 +61,68 @@ def _import_model(vrm_path, folder):
     return mesh
 
 
+def _parameters(instance, kind):
+    return {str(p.get_editor_property("parameter_info").get_editor_property("name")):
+            p.get_editor_property("parameter_value")
+            for p in instance.get_editor_property(kind + "_parameter_values")}
+
+
+def _verify_surface(original, instance, label, slot, outline):
+    textures = _parameters(original, "texture")
+    scalars = _parameters(original, "scalar")
+    main = textures.get("mtoon_tex_MainTex") or textures.get("gltf_tex_diffuse")
+    if main and main != LIB.get_material_instance_texture_parameter_value(instance, "BaseColorTexture"):
+        raise RuntimeError(f"{label} lost its color texture.")
+    normal = textures.get("mtoon_tex_BumpMap") or textures.get("mtoon_tex_Normal") or textures.get("gltf_tex_normal")
+    if normal and normal.get_editor_property("compression_settings") == unreal.TextureCompressionSettings.TC_NORMALMAP:
+        scale = scalars.get("mtoon_BumpScale", scalars.get("mtoon_NormalScale", 1.0))
+        if (LIB.get_material_instance_texture_parameter_value(instance, "NormalTexture") != normal or
+                abs(LIB.get_material_instance_scalar_parameter_value(instance, "NormalStrength") - scale) > 1e-5):
+            raise RuntimeError(f"{label} lost its normal map or strength.")
+    cap = textures.get("mtoon_tex_SphereAdd") or textures.get("mtoon_tex_MatCap")
+    if cap and cap.get_editor_property("srgb"):
+        if (LIB.get_material_instance_texture_parameter_value(instance, "MatCapTexture") != cap or
+                LIB.get_material_instance_scalar_parameter_value(instance, "MatCapStrength") != 1.0):
+            raise RuntimeError(f"{label} lost its MatCap.")
+    width = textures.get("mtoon_tex_OutlineWidthTexture") or textures.get("mtoon_tex_OutlineWidthMultiply")
+    if outline and width and width.get_editor_property("srgb"):
+        if LIB.get_material_instance_texture_parameter_value(outline, "OutlineWidthTexture") != width:
+            raise RuntimeError(f"{label} lost its outline width mask.")
+    parent = instance.get_base_material().get_name()
+    if parent in ("M_MinToon_Iris", "M_MinToon_IrisTranslucent"):
+        field = LIB.get_material_instance_texture_parameter_value(instance, "IrisCoordinates")
+        if (outline or not field or field.get_editor_property("srgb") or
+                not field.get_name().startswith("T_Iris_") or
+                LIB.get_material_instance_scalar_parameter_value(instance, "IrisDefinition") != 1.0):
+            raise RuntimeError(f"{label} has no usable iris coordinates or an extra outline.")
+        return None
+    if parent != "M_MinToon_Face":
+        return None
+    strength = LIB.get_material_instance_scalar_parameter_value(instance, "FaceShadowStrength")
+    # Eye whites and brows can share the face texture through a rim input.
+    if any(detail in slot.lower() for detail in ("eye", "brow", "mouth", "lash", "teeth", "tongue", "calvarium")):
+        if outline or strength != 0 or LIB.get_material_instance_scalar_parameter_value(instance, "UseSourceFaceSDF") != 0:
+            raise RuntimeError(f"{label} incorrectly uses a skin mask or outline on {slot}.")
+        return None
+    for key in ("mtoon_tex_UvAnimMaskTexture", "mtoon_tex_UvAnimationMask", "mtoon_tex_RimTexture", "mtoon_tex_RimMultiply"):
+        field = textures.get(key)
+        if not field or not field.get_editor_property("srgb"):
+            continue
+        name = field.get_name().lower().replace("_", "")
+        if "facesdf" in name or "sdfface" in name:
+            if (strength <= 0 or LIB.get_material_instance_texture_parameter_value(instance, "SourceFaceSDF") != field or
+                    LIB.get_material_instance_scalar_parameter_value(instance, "UseSourceFaceSDF") != 1.0):
+                raise RuntimeError(f"{label} lost the imported face mask.")
+            return field
+    if strength <= 0:
+        return None
+    field = LIB.get_material_instance_texture_parameter_value(instance, "FaceSDF")
+    if (LIB.get_material_instance_scalar_parameter_value(instance, "UseSourceFaceSDF") != 0.0 or
+            not field or field.get_editor_property("srgb") or field.get_name() == "T_MinToon_FaceSDF"):
+        raise RuntimeError(f"{label} has no baked face mask.")
+    return field
+
+
 def _character(actors, mesh, label, x):
     character = _spawn(actors, unreal.SkeletalMeshActor, label, (x, 0, 0))
     comp = character.skeletal_mesh_component
@@ -68,6 +130,7 @@ def _character(actors, mesh, label, x):
     source = [comp.get_material(i) for i in range(comp.get_num_materials())]
     stylize_actor(character, STYLE_ROOT)
     outlines = comp.get_editor_property("material_slots_overlay_material")
+    slots = comp.get_material_slot_names()
     masks = transparent = 0
     for i, original in enumerate(source):
         instance = comp.get_material(i)
@@ -75,11 +138,11 @@ def _character(actors, mesh, label, x):
             if instance.get_blend_mode() != unreal.BlendMode.BLEND_TRANSLUCENT or (i < len(outlines) and outlines[i]):
                 raise RuntimeError(f"{label} slot {i} lost transparency or has an opaque outline.")
             transparent += 1
-        if instance.get_base_material().get_name() == "M_MinToon_Face":
-            if LIB.get_material_instance_scalar_parameter_value(instance, "FaceShadowStrength") > 0:
-                field = LIB.get_material_instance_texture_parameter_value(instance, "FaceSDF")
-                if not field or field.get_editor_property("srgb") or field.get_name() == "T_MinToon_FaceSDF":
-                    raise RuntimeError(f"{label} slot {i} has no baked face mask.")
+        if isinstance(original, unreal.MaterialInstanceConstant):
+            slot = str(slots[i]) if i < len(slots) else str(i)
+            field = _verify_surface(original, instance, f"{label} slot {i}", slot, outlines[i] if i < len(outlines) else None)
+            if field:
+                unreal.log(f"MinToon: {label} slot {i} face mask={field.get_name()}.")
                 masks += 1
     unreal.log(f"MinToon: {label} slots={len(source)}, translucent={transparent}, face maps={masks}.")
     return character

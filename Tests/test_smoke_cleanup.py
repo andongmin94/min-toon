@@ -8,7 +8,7 @@ import runpy
 import sys
 from types import ModuleType
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 
 SMOKE_SCRIPT = Path(__file__).with_name("unreal_smoke.py")
@@ -74,7 +74,11 @@ class SmokeCleanupTests(unittest.TestCase):
         script_globals = self._run_smoke()
 
         self.assertTrue(script_globals["result"].wasSuccessful())
-        self.unreal.EditorAssetLibrary.delete_asset.assert_called_once_with("/Game/MinToonSmoke/Style/M_MinToon_Face")
+        self.assertEqual(self.unreal.EditorAssetLibrary.delete_asset.call_args_list, [
+            call("/Game/MinToonSmoke/Style/M_MinToon_Face"),
+            call("/Game/MinToonSmoke/Style/M_MinToon_Iris"),
+            call("/Game/MinToonSmoke/Style/M_MinToon_IrisTranslucent"),
+        ])
         self.unreal.EditorAssetLibrary.delete_directory.assert_called_once_with("/Game/MinToonSmoke")
         self.unreal.log.assert_called_once()
 

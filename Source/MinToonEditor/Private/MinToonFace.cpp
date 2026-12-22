@@ -10,31 +10,183 @@
 
 namespace
 {
-// Store separate light-direction thresholds for the two sides. Atlas UVs need not be symmetric.
-FColor EncodeDistance(float Distance)
+uint8 Channel(float Value)
 {
-    const uint8 Right = FMath::RoundToInt(255.f * FMath::Clamp(0.5f + Distance, 0.f, 1.f));
-    return FColor(Right, 255 - Right, 0);
+    return FMath::RoundToInt(255.f * FMath::Clamp(Value, 0.f, 1.f));
 }
 
-bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FColor>& Pixels)
+// X spans the cheekbones from -1 to 1. Z runs from the chin to the top of the face.
+// Each direction gets an independent threshold. The nose casts onto the opposite cheek.
+FColor FaceField(float X, float Z)
+{
+    const float Angle = FMath::Asin(FMath::Clamp(X, -1.f, 1.f)) * UE_INV_PI;
+    const auto Bell = [](float T) { return FMath::Exp(-T*T); };
+    const float Cheek = 0.052f * Bell((Z-0.29f)*8.f) - 0.043f * Bell((Z-0.48f)*9.f);
+    const float Nose = 0.072f * Bell((Z-0.255f)*29.f);
+    const float Center = 0.5f + Cheek - 0.052f * Bell(Z*12.f);
+    return FColor(Channel(Center + Angle - Nose*Bell((X+0.106f)*3.9f)),
+                  Channel(Center - Angle - Nose*Bell((X-0.106f)*3.9f)), 0);
+}
+
+struct FLipEdge
+{
+    FVector3f A, B;
+};
+
+// The mouth opening often lies behind the visible lip. Project its stroke
+// onto the nearby skin in head space so a stretched UV cannot erase the line.
+uint8 LipAlpha(const TArray<FLipEdge>& Lips, const FVector3f& P, float Width)
+{
+    float Distance = Width;
+    for (const FLipEdge& Edge : Lips)
+    {
+        const FVector3f AB = Edge.B - Edge.A;
+        const float T = FMath::Clamp((P.X - Edge.A.X) / AB.X, 0.f, 1.f);
+        const FVector3f D = P - (Edge.A + T*AB);
+        if (D.Y < -Width*0.01f || D.Y > Width*0.04f) continue;
+        Distance = FMath::Min(Distance, FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Z)));
+    }
+    // A zero alpha denotes unused space until the UV padding pass.
+    return FMath::Max<uint8>(1, Channel(FMath::SmoothStep(0.0007f,0.0038f,Distance/Width)));
+}
+
+// Count welded edges, not imported vertex indices. Normals and UV splits can
+// make a continuous cheek look like two open edges after skeletal mesh import.
+void FindLipEdges(const FSkeletalMeshLODModel& LOD, const FSkelMeshSection& Section,
+                  const FBox3f& Bounds, TArray<FLipEdge>& Lips)
+{
+    const FVector3f Center = Bounds.GetCenter();
+    const FVector3f Extent = Bounds.GetSize();
+    TMap<FVector3f, int32> Welded;
+    TArray<int32> Indices;
+    for (const FSoftSkinVertex& V : Section.SoftVertices)
+        Indices.Add(Welded.FindOrAdd(V.Position, Indices.Num()));
+    TMap<FIntPoint, FIntPoint> Open;
+    for (uint32 I = Section.BaseIndex; I < Section.BaseIndex + Section.NumTriangles*3; I += 3)
+    for (int32 J = 0; J < 3; ++J)
+    {
+        const int32 A = LOD.IndexBuffer[I+J] - Section.BaseVertexIndex;
+        const int32 B = LOD.IndexBuffer[I+(J+1)%3] - Section.BaseVertexIndex;
+        const FIntPoint Key(FMath::Min(Indices[A],Indices[B]), FMath::Max(Indices[A],Indices[B]));
+        if (FIntPoint* Pair = Open.Find(Key)) Pair->X = INDEX_NONE;
+        else Open.Add(Key, FIntPoint(A,B));
+    }
+
+    // A closed mouth has two nearly horizontal borders close together at
+    // the center. Trace just that narrow strip, never the nose or the jaw.
+    struct FSegment { FVector3f Mid; FLipEdge Edge; };
+    TArray<FSegment> Segments;
+    for (const auto& Pair : Open)
+    {
+        if (Pair.Value.X == INDEX_NONE) continue;
+        const auto& A = Section.SoftVertices[Pair.Value.X];
+        const auto& B = Section.SoftVertices[Pair.Value.Y];
+        const FVector3f Mid = (A.Position + B.Position)*0.5f;
+        const FVector3f Delta = (B.Position - A.Position).GetAbs();
+        const float Height = (Mid.Z - Bounds.Min.Z) / Extent.Z;
+        if (Height < 0.07f || Height > 0.31f || Mid.Y < Center.Y
+            || FMath::Abs(Mid.X - Center.X) > Extent.X * 0.16f
+            || Delta.X <= UE_SMALL_NUMBER || Delta.Z > Delta.X * 0.42f
+            || Delta.Y > Delta.X || Delta.X > Extent.X * 0.11f) continue;
+        Segments.Add({Mid, {A.Position,B.Position}});
+    }
+    const FVector3f* Anchor = nullptr;
+    for (const FSegment& Segment : Segments)
+    {
+        if (FMath::Abs(Segment.Mid.X-Center.X) > Extent.X*0.04f) continue;
+        if (!Anchor || Segment.Mid.Y > Anchor->Y) Anchor = &Segment.Mid;
+    }
+    if (!Anchor) return;
+    float Left = 0.f, Right = 0.f;
+    const int32 Start = Lips.Num();
+    for (const FSegment& Segment : Segments)
+    {
+        if (FMath::Abs(Segment.Mid.Z-Anchor->Z) > Extent.X*0.015f ||
+            FMath::Abs(Segment.Mid.Y-Anchor->Y) > Extent.X*0.05f) continue;
+        Left = FMath::Min(Left, Segment.Mid.X-Center.X);
+        Right = FMath::Max(Right, Segment.Mid.X-Center.X);
+        Lips.Add(Segment.Edge);
+    }
+    if (Left > -Extent.X*0.035f || Right < Extent.X*0.035f) Lips.SetNum(Start);
+}
+
+bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FColor>& Pixels, bool bIris)
 {
     const FSkeletalMeshModel* Model = Mesh->GetImportedModel();
     if (!Model || Model->LODModels.IsEmpty()) return false;
     const FSkeletalMeshLODModel& LOD = Model->LODModels[0];
     if (!LOD.NumTexCoords) return false;
 
-    // The signed distance to the head's midplane is linear within a triangle.
-    // Use the face slot's local width, not the full bounds of a T-posed character.
+    // Some exporters merge eye geometry, face skin and the mouth into one
+    // material. Only vertices skinned to eye bones receive iris coordinates.
+    TSet<int32> EyeBones;
+    const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
+    if (!bIris)
+    {
+        for (int32 I = 0; I < Skeleton.GetNum(); ++I)
+        {
+            const FString Name = Skeleton.GetBoneName(I).ToString().ToLower();
+            if (Name.EndsWith(TEXT("eye")) || Name.EndsWith(TEXT("eye_l")) ||
+                Name.EndsWith(TEXT("eye_r")) || Name.EndsWith(TEXT("目")) ||
+                Name.EndsWith(TEXT("眼")) || Name.EndsWith(TEXT("눈"))) EyeBones.Add(I);
+        }
+    }
+    const auto IsEye = [&](const FSkelMeshSection& Section, const FSoftSkinVertex& V)
+    {
+        const int32 Bone = V.InfluenceBones[0];
+        return bIris || (Section.BoneMap.IsValidIndex(Bone) && EyeBones.Contains(Section.BoneMap[Bone]));
+    };
     FBox3f Bounds(ForceInit);
+    FBox3f Eyes[] = {FBox3f(ForceInit), FBox3f(ForceInit)};
     for (const FSkelMeshSection& Section : LOD.Sections)
     {
         if (Section.MaterialIndex != Slot) continue;
-        for (const FSoftSkinVertex& V : Section.SoftVertices) Bounds += V.Position;
+        for (const FSoftSkinVertex& V : Section.SoftVertices)
+        {
+            Bounds += V.Position;
+            if (IsEye(Section,V)) Eyes[V.Position.X >= 0.f] += V.Position;
+        }
     }
-    if (!Bounds.IsValid || Bounds.GetSize().X < UE_SMALL_NUMBER) return false;
-    const float Center = Bounds.GetCenter().X;
-    const float Width = Bounds.GetSize().X;
+    if (!Bounds.IsValid) return false;
+    if (!bIris)
+    {
+        // Merged neck and collar geometry must not set the chin height.
+        FBox3f Front(ForceInit);
+        const float NearFace = Bounds.Max.Y - Bounds.GetSize().Y*0.26f;
+        for (const auto& Section : LOD.Sections)
+        {
+            if (Section.MaterialIndex != Slot) continue;
+            for (const auto& V : Section.SoftVertices)
+                if (V.Position.Y >= NearFace) Front += V.Position;
+        }
+        if (Front.IsValid && Front.GetSize().Z > UE_SMALL_NUMBER)
+        {
+            Bounds.Min.Z = Front.Min.Z;
+            Bounds.Max.Z = Front.Max.Z;
+        }
+    }
+    const FVector3f Extent = Bounds.GetSize();
+    if (Extent.X < UE_SMALL_NUMBER || Extent.Z < UE_SMALL_NUMBER) return false;
+    const bool bPair = Eyes[0].IsValid && Eyes[1].IsValid && Eyes[1].Min.X - Eyes[0].Max.X > Extent.X * 0.1f;
+    TArray<FLipEdge> Lips;
+    FBox3f Mouth(ForceInit);
+    const float Width = FMath::Min(Extent.X,Extent.Z);
+    const auto Encode = [&](const FVector3f& Position, bool bEye)
+    {
+        // RG hold the two shadow thresholds for skin, or XY within an iris.
+        // Blue marks the iris, alpha holds the inverted mouth stroke.
+        if (!bEye)
+        {
+            FColor Color = FaceField(2.f * (Position.X - Bounds.GetCenter().X) / Width, (Position.Z - Bounds.Min.Z) / Extent.Z);
+            if (Mouth.IsValid && Mouth.IsInside(Position))
+                Color.A = LipAlpha(Lips,Position,Width);
+            return Color;
+        }
+        const FBox3f& Eye = bPair ? Eyes[Position.X >= 0.f] : Bounds;
+        const FVector3f P = Position - Eye.Min;
+        return FColor(Channel(P.X / FMath::Max(Eye.GetSize().X, UE_SMALL_NUMBER)),
+                      Channel(P.Z / FMath::Max(Eye.GetSize().Z, UE_SMALL_NUMBER)), 255);
+    };
     int32 Coverage = 0;
     for (const FSkelMeshSection& Section : LOD.Sections)
     {
@@ -43,11 +195,20 @@ bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FCo
         {
             return Section.SoftVertices[LOD.IndexBuffer[Index] - Section.BaseVertexIndex];
         };
+        if (!bIris)
+        {
+            Lips.Reset();
+            Mouth.Init();
+            FindLipEdges(LOD, Section, Bounds, Lips);
+            for (const auto& Edge : Lips) { Mouth += Edge.A; Mouth += Edge.B; }
+            if (Mouth.IsValid) Mouth = Mouth.ExpandBy(Width*0.04f);
+        }
         for (uint32 I = Section.BaseIndex; I < Section.BaseIndex + Section.NumTriangles * 3; I += 3)
         {
             const auto& A = Vertex(I);
             const auto& B = Vertex(I+1);
             const auto& C = Vertex(I+2);
+            const bool bEye = bIris || (bPair && IsEye(Section,A) && IsEye(Section,B) && IsEye(Section,C));
             const FVector2f P = A.UVs[0] * Size;
             const FVector2f Q = B.UVs[0] * Size;
             const FVector2f R = C.UVs[0] * Size;
@@ -64,8 +225,7 @@ bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FCo
                 const float U = (D ^ (R-P)) / Area;
                 const float V = ((Q-P) ^ D) / Area;
                 if (U < 0.f || V < 0.f || U + V > 1.f) continue;
-                const float Position = A.Position.X*(1.f-U-V) + B.Position.X*U + C.Position.X*V;
-                Pixels[Y*Size + X] = EncodeDistance((Position-Center) / Width);
+                Pixels[Y*Size + X] = Encode(A.Position*(1.f-U-V) + B.Position*U + C.Position*V, bEye);
                 ++Coverage;
             }
         }
@@ -89,22 +249,22 @@ bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FCo
             }
         }
     }
-    for (FColor& Pixel : Pixels) if (!Pixel.A) Pixel = EncodeDistance(0.f);
+    for (FColor& Pixel : Pixels) if (!Pixel.A) Pixel = FColor(128,128,0);
     return true;
 }
 }
 
 UTexture2D* MinToon::CreateFaceMask(const FString& Folder, const FString& Name, const USkeletalMesh* Mesh,
-                                    int32 Slot, FString& Error)
+                                    int32 Slot, FString& Error, bool bIris)
 {
-    const int32 Size = Mesh ? 512 : 64;
+    const int32 Size = Mesh ? 1024 : 64;
     TArray<FColor> Pixels;
     Pixels.Init(FColor::Transparent, Size*Size);
     if (Mesh)
     {
-        if (!RasterizeFace(Mesh, Slot, Size, Pixels))
+        if (!RasterizeFace(Mesh, Slot, Size, Pixels, bIris))
         {
-            Error = FString::Printf(TEXT("Cannot bake face SDF for %s slot %d. Check LOD 0 and UV0."), *Mesh->GetName(), Slot);
+            Error = FString::Printf(TEXT("Cannot bake face or iris mask for %s slot %d. Check LOD 0 and UV0."), *Mesh->GetName(), Slot);
             return nullptr;
         }
     }
@@ -112,7 +272,7 @@ UTexture2D* MinToon::CreateFaceMask(const FString& Folder, const FString& Name, 
     {
         // Editable example for the parent. Non-skin face slots start with strength zero.
         for (int32 I = 0; I < Pixels.Num(); ++I)
-            Pixels[I] = EncodeDistance((I % Size + 0.5f) / Size - 0.5f);
+            Pixels[I] = FaceField((I % Size + 0.5f) * 2.f / Size - 1.f, 1.f - (I / Size + 0.5f) / Size);
     }
 
     UPackage* Package = CreatePackage(*(Folder / Name));
@@ -120,6 +280,8 @@ UTexture2D* MinToon::CreateFaceMask(const FString& Folder, const FString& Name, 
     Texture->Source.Init(Size, Size, 1, 1, TSF_BGRA8, reinterpret_cast<const uint8*>(Pixels.GetData()));
     Texture->SRGB = false;
     Texture->CompressionSettings = TC_Masks;
+    // Block compression quantizes small eye coordinates and bends the reflection.
+    Texture->CompressionNone = Mesh != nullptr;
     Texture->AddressX = Texture->AddressY = TA_Clamp;
     Texture->PostEditChange();
     FAssetRegistryModule::AssetCreated(Texture);

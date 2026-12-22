@@ -1,6 +1,8 @@
 """Optional Python calls into the MinToon C++ editor module."""
 from .settings import ToonSettings, asset_paths, require_root
 
+STYLE_ROOT = "/Game/MinToon/V12"
+
 
 def _checked(result):
     assets, error = result
@@ -32,13 +34,13 @@ def create_starter_assets(root: str = "/Game/MinToon", settings: ToonSettings | 
     return tuple(_checked(unreal.MinToonLibrary.create_starter_assets(root, native)))
 
 
-def ensure_style_library(root: str = "/Game/MinToon/Style"):
+def ensure_style_library(root: str = STYLE_ROOT + "/Style"):
     import unreal
     require_root(root)
     return dict(_checked(unreal.MinToonLibrary.ensure_style_library(root)))
 
 
-def stylize_actor(actor, root: str = "/Game/MinToon", part: str | None = None, outline: bool = True):
+def stylize_actor(actor, root: str = STYLE_ROOT, part: str | None = None, outline: bool = True):
     import unreal
     require_root(root)
     return list(_checked(unreal.MinToonLibrary.stylize_actor(actor, root, part or "", outline)))
