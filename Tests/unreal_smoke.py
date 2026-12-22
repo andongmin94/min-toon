@@ -137,7 +137,7 @@ class NativeAssetTests(unittest.TestCase):
         face = styles["M_Face"]
         names = set(map(str, lib.get_scalar_parameter_names(face)))
         self.assertTrue({"FaceShadowStrength", "FaceShadowSoftness", "FaceYaw", "UseSourceFaceSDF",
-                         "FaceTrackHead", "LipLineStrength"} <= names)
+                         "FaceTrackHead", "FaceShadowEyeNear", "FaceShadowEyeFar", "FaceShadowEyeSlot", "LipLineStrength"} <= names)
         self.assertTrue({"FaceSDF", "SourceFaceSDF"} <= set(map(str, lib.get_texture_parameter_names(face))))
         self.assertNotIn("FaceSDF", map(str, lib.get_texture_parameter_names(styles["M_Body"])))
         mask = styles["FaceSDF"]
@@ -157,7 +157,8 @@ class NativeAssetTests(unittest.TestCase):
         for key, parameters in (
             ("M_Hair", {"HairBandStrength", "HairBandWidth", "HairBandOffset"}),
             ("M_HairGlint", {"GlintStrength"}),
-            ("M_Iris", {"CatchlightStrength", "CatchlightRadius", "IrisDefinition", "IrisFill"}),
+            ("M_Iris", {"CatchlightStrength", "CatchlightRadius", "IrisDefinition", "IrisFill",
+                        "FaceShadowStrength", "FaceShadowEyeNear", "FaceShadowEyeFar", "FaceTrackHead"}),
         ):
             self.assertLessEqual(parameters, set(map(str, lib.get_scalar_parameter_names(styles[key]))))
         for key in ("M_Iris", "M_IrisTranslucent"):
@@ -226,11 +227,14 @@ class NativeAssetTests(unittest.TestCase):
                         self.assertGreater(scalar(result, "LensClarity"), 0)
                     if parent.startswith("Iris"):
                         self.assertEqual(scalar(result, "IrisDefinition"), 1)
+                        self.assertEqual(scalar(result, "FaceShadowStrength"), 1)
                         coords = lib.get_material_instance_texture_parameter_value(result, "IrisCoordinates")
                         self.assertTrue(coords.get_path_name().startswith(ROOT + "/Iris/"))
                         self.assertFalse(coords.get_editor_property("srgb"))
                     if parent == "Face":
-                        self.assertEqual(scalar(result, "FaceShadowStrength"), int(hull))
+                        # The eye white follows the skin's shadow, but lashes and lips stay as painted.
+                        self.assertEqual(scalar(result, "FaceShadowStrength"), int(hull or name == "白目"))
+                        self.assertEqual(scalar(result, "FaceShadowEyeSlot"), int(name == "白目"))
                         self.assertEqual(scalar(result, "LipLineStrength") > 0, hull)
                     self.assertFalse(stylize_actor(actor, ROOT), name)
                     self.assertEqual(comp.get_material(0), result)

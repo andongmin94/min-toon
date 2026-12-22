@@ -272,7 +272,7 @@ struct FGraph
     }
 
     UMaterialExpression* Iris(UMaterialExpression* Base, UMaterialExpression* Map, UMaterialExpression* Amount,
-                              UMaterialExpression*& Catchlight)
+                              UMaterialExpression* Shade, UMaterialExpression*& Catchlight)
     {
         auto* Gain = Custom(-1350,-710,TEXT("Iris coverage"),CMOT_Float1,
             TEXT("return smoothstep(0.18,0.82,Coord.b) * saturate(Amount);"),
@@ -292,22 +292,23 @@ struct FGraph
             TEXT("float aa = clamp(fwidth(d)*0.62,0.009,0.16);\n")
             TEXT("float reflection = 1.0 - smoothstep(Radius-aa,Radius+aa,d);\n")
             TEXT("reflection += 0.55*(1.0 - smoothstep(Radius*0.42-aa,Radius*0.42+aa,d2));\n")
-            TEXT("return reflection * Amount * Brightness * Tint;"),
-            {{"Coord",Map},{"Amount",Gain},{"Center",Color("CatchlightCenter",{-0.33f,0.245f,0.f},-1950,-1280)},
+            TEXT("return reflection * Amount * Brightness * Tint * (1.0 - 0.35*Shade);"),
+            {{"Coord",Map},{"Amount",Gain},{"Shade",Shade},{"Center",Color("CatchlightCenter",{-0.33f,0.245f,0.f},-1950,-1280)},
              {"Tint",Color("CatchlightColor",{0.93f,0.99f,1.f},-1650,-1280)},
              {"Brightness",Scalar("CatchlightStrength",2.15f,-1650,-1440,0.f,6.f)},
              {"Radius",Scalar("CatchlightRadius",0.126f,-1650,-1580,0.02f,0.35f)}});
-        // Keep the painted iris visible under eyelash and hair shadows. A share
-        // of its pigment bypasses direct lighting without adding light twice.
-        auto* Fill = Binary<UMaterialExpressionMultiply>(-840,-820,Gain,Scalar("IrisFill",0.86f,-1150,-860));
+        // Keep the painted iris readable under eyelash and hair shadows. A share
+        // of its pigment bypasses direct lighting without adding light twice. The face
+        // shadow already tints Base, so it darkens this share as well.
+        auto* Fill = Binary<UMaterialExpressionMultiply>(-840,-820,Gain,Scalar("IrisFill",0.65f,-1150,-860));
         auto* Indirect = Binary<UMaterialExpressionMultiply>(-650,-850,Paint,Fill);
         Catchlight = StableGlow(Binary<UMaterialExpressionAdd>(-480,-1060,Spot,Indirect),-290,-1060);
         return Binary<UMaterialExpressionSubtract>(-450,-790,Paint,Indirect);
     }
 
-    UMaterialExpression* FaceShadow(UMaterialExpression* Base, UMaterialExpression* SDF, UMaterialExpression* Detail)
+    UMaterialExpression* FaceShadow(UMaterialExpression* Base, UMaterialExpression* SDF, UMaterialExpression* Detail,
+                                    bool bIris, UMaterialExpression*& Shade)
     {
-        auto* Source = Texture2D("SourceFaceSDF",-1550,-1260);
         auto* LocalLight = Node<UMaterialExpressionTransform>(-1550,-560);
         LocalLight->TransformSourceType = TRANSFORMSOURCE_World;
         LocalLight->TransformType = TRANSFORM_Local;
@@ -328,28 +329,44 @@ struct FGraph
             {{"RestPos",Rest},{"Pos",Current},{"SunDir",LocalLight},
              {"Tracking",Scalar("FaceTrackHead",1.f,-1930,40)}});
 
+        // Eyes have their own UVs, so they cannot read the skin's map. Each eye turns as one,
+        // at the threshold of the skin around it: one value on the sun's side, one on the other.
+        UMaterialExpression* Bounds = Custom(-1330,-1130,TEXT("Eye shadow limits"),CMOT_Float2,
+            TEXT("return RestPos.x >= 0.0 ? float2(Near, Far) : float2(Far, Near);"),
+            {{"RestPos",Rest},{"Near",Scalar("FaceShadowEyeNear",0.55f,-1550,-1230)},
+             {"Far",Scalar("FaceShadowEyeFar",0.37f,-1550,-1130)}});
+        if (!bIris)
+        {
+            Bounds = Custom(-1200,-1000,TEXT("Face shadow limits"),CMOT_Float2,
+                // VRM4U imports these packed distance maps as sRGB. Recover their authored RG bytes.
+                TEXT("float2 c = saturate(Packed.rg);\n")
+                TEXT("float2 rg = lerp(c * 12.92, 1.055 * pow(c, 1.0/2.4) - 0.055, step(0.0031308, c));\n")
+                TEXT("float2 skin = lerp(Field.rg, 0.5 + 0.5 * (rg - rg.gr), saturate(UseSource));\n")
+                TEXT("float eye = max(EyeSlot, smoothstep(0.18,0.82,Field.b) * Detail);\n")
+                TEXT("return lerp(skin, Eye, saturate(eye));"),
+                {{"Field",SDF}, {"Packed",Texture2D("SourceFaceSDF",-1550,-1460)}, {"Eye",Bounds}, {"Detail",Detail},
+                 {"UseSource",Scalar("UseSourceFaceSDF",0.f,-1550,-1000)},
+                 {"EyeSlot",Scalar("FaceShadowEyeSlot",0.f,-1550,-870)}});
+        }
+
         // The incoming sun direction is in mesh space. Facing +Y is yaw 0; yaw is animatable.
-        auto* Shade = Custom(-1050,-760,TEXT("Face SDF light threshold"),CMOT_Float1,
+        Shade = Custom(-1050,-760,TEXT("Face SDF light threshold"),CMOT_Float1,
             TEXT("float2 axis = float2(sin(radians(Yaw)), cos(radians(Yaw)));\n")
             TEXT("float facing = dot(Sun.xy, axis);\n")
             TEXT("float side = dot(Sun.xy, float2(axis.y, -axis.x));\n")
             TEXT("float angle = atan2(abs(side), facing + 1.e-5) / 3.14159265;\n")
-            // VRM4U imports these packed distance maps as sRGB. Recover their authored RG bytes.
-            TEXT("float2 c = saturate(Packed.rg);\n")
-            TEXT("float2 rg = lerp(c * 12.92, 1.055 * pow(c, 1.0/2.4) - 0.055, step(0.0031308, c));\n")
-            TEXT("float2 bounds = lerp(Field.rg, 0.5 + 0.5 * (rg - rg.gr), saturate(UseSource));\n")
-            TEXT("float limit = lerp(bounds.g, bounds.r, smoothstep(-0.02, 0.02, side));\n")
+            TEXT("float limit = lerp(Bounds.g, Bounds.r, smoothstep(-0.02, 0.02, side));\n")
             TEXT("float edge = max(0.001, Softness) + min(0.06, fwidth(limit)*0.5);\n")
-            TEXT("return saturate(Strength) * smoothstep(limit - edge, limit + edge, angle) * (1.0 - Field.b * saturate(Detail));"),
-            {{"Field", SDF}, {"Packed", Source}, {"UseSource", Scalar("UseSourceFaceSDF",0.f,-1550,-1000)},
-             {"Sun", HeadLight}, {"Yaw", Scalar("FaceYaw",0.f,-1550,-430,-180.f,180.f)},
+            TEXT("return saturate(Strength) * smoothstep(limit - edge, limit + edge, angle);"),
+            {{"Bounds", Bounds}, {"Sun", HeadLight}, {"Yaw", Scalar("FaceYaw",0.f,-1550,-430,-180.f,180.f)},
              {"Softness", Scalar("FaceShadowSoftness",0.024f,-1550,-300,0.001f,0.25f)},
-             {"Strength", Scalar("FaceShadowStrength",0.f,-1550,-170)}, {"Detail",Detail}});
+             {"Strength", Scalar("FaceShadowStrength",0.f,-1550,-170)}});
         auto* Mix = Node<UMaterialExpressionLinearInterpolate>(-700,-700);
         Mix->ConstA = 1.f;
         Mix->B.Connect(0, Color("FaceShadowColor",{0.74f,0.61f,0.66f},-1050,-560));
         Mix->Alpha.Connect(0, Shade);
         auto* Shaded = Binary<UMaterialExpressionMultiply>(-380,-390,Base,Mix);
+        if (bIris) return Shaded;
         // Alpha stores the distance from the mesh's lip seam. External maps opt out.
         auto* Seam = Node<UMaterialExpressionOneMinus>(-1270,-1560);
         Seam->Input.Connect(4,SDF);
@@ -380,8 +397,9 @@ struct FGraph
             const bool bIris = Kind == EKind::Iris || Kind == EKind::IrisGlass;
             auto* Field = Texture2D(bIris ? "IrisCoordinates" : "FaceSDF",-1650,-980,FaceMask,SAMPLERTYPE_Masks);
             auto* Amount = Scalar("IrisDefinition",0.f,-1650,-710);
-            if (!bIris) Base = FaceShadow(Base, Field, Amount);
-            Base = Iris(Base, Field, Amount, Accent);
+            UMaterialExpression* Shade = nullptr;
+            Base = FaceShadow(Base, Field, Amount, bIris, Shade);
+            Base = Iris(Base, Field, Amount, Shade, Accent);
         }
         else if (Kind == EKind::Hair) Accent = HairBand(Normal,Base);
         BSDF->BaseColor.Connect(0,Base);

@@ -347,7 +347,7 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
     TArray<UObject*> Created;
     auto InstanceFor = [&](const FString& Name, const FString& Key, UMaterialInterface* Source,
                            bool bHull, EPart Role, UTexture2D* Mask = nullptr,
-                           UTexture2D* Authored = nullptr) -> MIC*
+                           UTexture2D* Authored = nullptr, FVector2f EyeLimits = FVector2f::ZeroVector) -> MIC*
     {
         const FString Path = Folder / Name;
         if (EditorAssets->DoesAssetExist(Path))
@@ -401,6 +401,18 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
             }
             MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowStrength", 1.f);
         }
+        if (!bHull && (Key == TEXT("M_Face") || Role == EPart::Iris))
+        {
+            // Separate eye slots follow the skin's shadow. Brows, lashes and the mouth stay as painted.
+            if (Role == EPart::Eye) MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowEyeSlot", 1.f);
+            if (Role == EPart::Eye || Role == EPart::Iris)
+                MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowStrength", 1.f);
+            if (!EyeLimits.IsZero())
+            {
+                MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowEyeNear", EyeLimits.X);
+                MEL::SetMaterialInstanceScalarParameterValue(Instance, "FaceShadowEyeFar", EyeLimits.Y);
+            }
+        }
         if (bHull && Role == EPart::Eyewear)
         {
             // A frame is a few millimetres thick and sits close to the face. From a distance, a
@@ -440,6 +452,16 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
         Bindings.Mesh = Mesh;
         auto* Skinned = Cast<USkeletalMeshComponent>(Mesh);
         const USkeletalMesh* Asset = Skinned ? Skinned->GetSkeletalMeshAsset() : nullptr;
+        int32 FaceSlot = INDEX_NONE;
+        TSet<int32> EyeSlots;
+        for (int32 I = 0; Asset && I < Slots.Num(); ++I)
+        {
+            const EPart Role = Classify(Slots[I].ToString());
+            if (Role == EPart::Eye || Role == EPart::Iris) EyeSlots.Add(I);
+            else if (Role == EPart::Face && FaceSlot == INDEX_NONE) FaceSlot = I;
+        }
+        const FVector2f EyeLimits = Materials.IsValidIndex(FaceSlot)
+            ? MinToon::EyeShadowLimits(Asset, FaceSlot, EyeSlots, SourceFaceMask(Materials[FaceSlot])) : FVector2f::ZeroVector;
         for (int32 I = 0; I < Materials.Num(); ++I)
         {
             const FString Slot = Slots.IsValidIndex(I) ? Slots[I].ToString() : FString::Printf(TEXT("Slot%d"), I);
@@ -501,7 +523,7 @@ TArray<UObject*> UMinToonLibrary::StylizeActor(AActor* Actor, const FString& Roo
             const FString Key = Role == EPart::HairGlint ? TEXT("M_HairGlint") :
                 Role == EPart::Iris ? (bTransparent ? TEXT("M_IrisTranslucent") : TEXT("M_Iris")) :
                 bTransparent ? TEXT("M_Translucent") : TEXT("M_") + Style;
-            MIC* Material = InstanceFor(Name, Key, Materials[I], false, Role, Mask, Authored);
+            MIC* Material = InstanceFor(Name, Key, Materials[I], false, Role, Mask, Authored, EyeLimits);
             if (!Material) return {};
             if (Hint != Slot && Created.Contains(Material))
                 EditorAssets->SetMetadataTag(Material, HintTag, Hint);

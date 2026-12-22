@@ -1,6 +1,6 @@
 # 민툰 · MinToon
 
-**Unreal Engine 5.9용 C++ 툰 셰이딩 에디터 플러그인** · 1.3.0 · Win64
+**Unreal Engine 5.9용 C++ 툰 셰이딩 에디터 플러그인** · 1.3.1 · Win64
 
 레벨에서 캐릭터와 배경을 선택하면 민툰이 슬롯별로 툰 머티리얼과 외곽선을 적용합니다.
 원본의 색상 맵과 노멀맵을 가져와 무광으로 칠하고 눈동자와 입선을 살립니다. 광택은 원본에 있거나 직접 올릴 때만 나타납니다.
@@ -16,7 +16,7 @@
 
 ### 설치용 ZIP을 가진 경우
 
-에디터를 닫고 `MinToon-1.3.0-UE5.9-Win64.zip`을 프로젝트의 `Plugins` 폴더에 풉니다.
+에디터를 닫고 `MinToon-1.3.1-UE5.9-Win64.zip`을 프로젝트의 `Plugins` 폴더에 풉니다.
 프로젝트 폴더를 기준으로 `Plugins/MinToon/MinToon.uplugin`이 있는지 확인합니다.
 
 ### GitHub에서 소스를 받은 경우
@@ -53,7 +53,7 @@ UE 5.9용 C++ 빌드 도구가 필요합니다. 저장소 루트에서 PowerShel
 
 ## 스타일 조정
 
-콘텐츠 브라우저의 **Content → MinToon → V13**에서 `Instances/<액터>/MI_*` 인스턴스를 엽니다.
+콘텐츠 브라우저의 **Content → MinToon → V14**에서 `Instances/<액터>/MI_*` 인스턴스를 엽니다.
 `Style/TP_MinToon_*`은 같은 파트가 공유하는 확산·반사 램프와 그림자 감쇠를 바꿉니다.
 
 | 조정할 부분 | 인스턴스 그룹 | 주요 설정 |
@@ -64,7 +64,7 @@ UE 5.9용 C++ 빌드 도구가 필요합니다. 저장소 루트에서 PowerShel
 | 머리카락 | Hair | `HairBandStrength`, `HairBandWidth`, `HairBandOffset`, `HairBandColor`로 띠를 조절합니다. 기본은 띠와 반사가 없는 무광입니다. `HairBandStrength`를 0.3 정도로 올리면 띠가 나타납니다. 별도 광택 재질은 `GlintStrength`를 씁니다. |
 | 눈동자 | Eyes | `IrisDefinition`, `IrisFill`, `CatchlightCenter`, `CatchlightRadius`, `CatchlightStrength`, `CatchlightColor` |
 | 입선 | Lips | `LipLineStrength`, `LipLineColor` |
-| 얼굴 명암 | Face Shadow | `FaceTrackHead`, `FaceYaw`, `FaceShadowStrength`, `FaceShadowSoftness`, `FaceShadowColor` |
+| 얼굴 명암 | Face Shadow | `FaceTrackHead`, `FaceYaw`, `FaceShadowStrength`, `FaceShadowSoftness`, `FaceShadowColor`, `FaceShadowEyeNear`, `FaceShadowEyeFar` |
 | 안경과 반투명 | Transparency | `LensClarity`, `Opacity`, `ContactFade`. 렌즈는 유리막이 옅게 보이는 0.35에서 시작합니다. |
 | 외곽선 | Outline · `MI_*_Outline` | `OutlineWidth`, `OutlineWidthTexture`, `OutlineColor`, `OutlineTintFromTexture`, `OutlineDepthBias` |
 
@@ -84,6 +84,7 @@ UE 5.9용 C++ 빌드 도구가 필요합니다. 저장소 루트에서 PowerShel
 - **원본 마스크**는 VRM4U의 UV 애니메이션 또는 림 입력에서 이름에 `Face_SDF`나 `SDF_Face`가 들어간 sRGB 이미지를 찾습니다. `SourceFaceSDF`에 연결하고 `UseSourceFaceSDF`를 `1`로 설정합니다.
 - **자동 마스크**는 LOD 0의 UV0에 1024×1024 선형 텍스처를 만듭니다. `FaceSDF/T_FaceSDF_*`의 R·G는 양쪽 그림자 임계값, B는 눈동자 영역, A는 입선의 반전 마스크입니다. 원본 sRGB 마스크가 있으면 그림자는 원본에서, 눈과 입은 자동 마스크에서 읽습니다.
 - **눈동자**가 별도 슬롯이면 `Iris/T_Iris_*`에 각 눈의 좌표를 저장합니다. 얼굴과 한 슬롯이면 좌우 눈 본을 식별할 수 있을 때만 해당 영역을 분리합니다. 눈동자 내부의 R·G는 눈 좌표입니다. 입선은 입 주변의 좁고 수평에 가까운 열린 경계에서 찾습니다.
+- **눈의 그림자**는 눈 위 피부의 임계값을 원본 또는 자동 마스크에서 읽어 한쪽 눈씩 함께 어두워지게 합니다. 눈동자와 불투명한 흰자에 적용됩니다. 해가 있는 쪽 눈은 `FaceShadowEyeNear`, 반대쪽은 `FaceShadowEyeFar`이며 값이 작을수록 먼저 어두워집니다. `IrisFill`(기본 0.65)은 눈동자가 조명과 무관하게 유지하는 밝기입니다.
 - **직접 그린 마스크**를 쓰려면 `UseSourceFaceSDF`를 `0`으로 두고 `FaceSDF`에 선형 마스크를 지정합니다. 그림자만 그렸다면 `IrisDefinition`과 `LipLineStrength`도 `0`으로 설정합니다.
 
 좌우 UV가 겹치거나 얼굴과 몸이 같은 슬롯에 있으면 자동 마스크가 어긋날 수 있습니다.
@@ -126,8 +127,8 @@ MToon 전용 셰이드·림 텍스처의 합성과 모든 조명 계산을 재�
 UE 5.8 프로젝트는 사본을 UE 5.9에서 엽니다. 플러그인을 교체할 때 이전 `init_unreal.py`와 빌드 파일이
 새 설치 폴더에 남지 않도록 합니다. 프로젝트의 `Content`에 저장한 에셋은 보존합니다.
 
-**1.0·1.1·1.2에서 이전할 때** 원본 재질이 연결된 액터를 선택해 스타일을 다시 적용합니다.
-1.3의 기본 경로는 `/Game/MinToon/V13`이며 처음 실행할 때 `Style`에 공용 에셋 18개를 생성합니다.
+**1.0~1.3.0에서 이전할 때** 원본 재질이 연결된 액터를 선택해 스타일을 다시 적용합니다.
+1.3.1의 기본 경로는 `/Game/MinToon/V14`이며 처음 실행할 때 `Style`에 공용 에셋 18개를 생성합니다.
 이전 라이브러리와 인스턴스는 그대로 남고, 직접 조정한 값은 옮겨지지 않습니다. 기본 재질 생성 메뉴는 `/Game/MinToon`을 사용합니다.
 
 원본 UV나 재질을 바꿔 새 마스크가 필요하면 에디터 블루프린트의 **Stylize Actor** 노드에서
@@ -142,7 +143,7 @@ from mintoon import apply_lighting_preset, stylize_actor
 
 actors = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 for actor in actors.get_selected_level_actors():
-    stylize_actor(actor, "/Game/MinToon/V13")
+    stylize_actor(actor, "/Game/MinToon/V14")
 ```
 
 `part="Hair"`로 파트를 직접 지정하거나 `outline=False`로 외곽선을 생략할 수 있습니다.
@@ -153,23 +154,24 @@ for actor in actors.get_selected_level_actors():
 ## 검증 결과
 
 Windows 11 · UE 5.9.0(CL 61469031)에서 확인했습니다.
-**1.3** 표시는 2026년 12월 22일에 1.3으로, 나머지는 12월 13일에 1.2로 확인한 결과입니다.
+**1.3.0**과 **1.3.1** 표시는 2026년 12월 22일에 해당 버전으로, 나머지는 12월 13일에 1.2로 확인한 결과입니다.
 장면 검증은 DX12 · SM6로 진행했습니다.
 다른 플랫폼과 엔진 버전은 아직 검증하지 않았습니다.
 
 | 항목 | 결과 |
 | --- | --- |
-| **1.3** · 설치용 ZIP | ZIP을 빈 프로젝트에 풀어 민툰을 로드하고, 기본 경로 `V13`에 무광 재질과 외곽선이 생성됨을 확인했습니다. |
+| **1.3.1** · 설치용 ZIP | ZIP을 빈 프로젝트에 풀어 민툰을 로드하고, 기본 경로 `V14`에 무광 재질과 외곽선이 생성됨을 확인했습니다. |
 | 설치용 ZIP | 엔진 기본 플러그인을 끈 빈 프로젝트에서 민툰만 로드했습니다. Python과 VRM4U가 없어도 C++ 라이브러리가 등록됐습니다. 별도로 Python 자동화를 켜고 두 액터를 저장한 뒤 새 에디터에서 재적용해 인스턴스와 외곽선이 유지됨을 확인했습니다. |
-| **1.3** · UE 에디터 | C++ 모듈을 빌드하고 재질 컴파일, 실행 취소, 재적용, 충돌 처리, 무광 기본값 등 스모크 테스트 17개를 통과했습니다. |
+| **1.3.1** · UE 에디터 | C++ 모듈을 빌드하고 재질 컴파일, 실행 취소, 재적용, 충돌 처리, 무광 기본값 등 스모크 테스트 17개를 통과했습니다. |
 | 슬롯 분류 | 임시 스켈레탈 메시에서 다국어·숫자·일반 슬롯명 18가지에 두 번씩 적용했습니다. 두 번째 적용에서 추가 인스턴스가 생기지 않았습니다. |
 | VRM과 배경 | VRM 2개의 17개 슬롯과 배경 소품 8개를 검사했습니다. 원본과 민툰 1.0·1.1·1.2를 동일한 여섯 구도에서 비교했습니다. |
-| **1.3** · 무광 기본값 | VRM 2개와 UE 기본 마네킹에 적용해 머리와 옷의 덧붙은 광택이 사라졌음을 확인했습니다. 첫 번째 VRM은 12초 시퀀스를 1920×1080, 24 fps, 288프레임으로 렌더링했습니다. |
+| **1.3.1** · 눈 그림자 | VRM 2개를 태양 방향 네 가지로 렌더링해, 그늘진 쪽 눈이 주변 피부와 함께 어두워지고 밝은 쪽 눈은 유지됨을 확인했습니다. 눈이 별도 슬롯인 모델과 얼굴에 합쳐진 모델을 하나씩 썼습니다. |
+| **1.3.0** · 무광 기본값 | VRM 2개와 UE 기본 마네킹에 적용해 머리와 옷의 덧붙은 광택이 사라졌음을 확인했습니다. 첫 번째 VRM은 12초 시퀀스를 1920×1080, 24 fps, 288프레임으로 렌더링했습니다. |
 | 외부 모델 정지 화면 | VRM4U로 가져온 PMX 1개의 슬롯 32개를 이름 변경 없이 처리하고 모든 기본 색상 텍스처가 일치함을 확인했습니다. 모델은 제공하지 않습니다. |
 | 얼굴과 반투명 | 원본 얼굴 마스크 2개와 자동 마스크를 확인했습니다. 머리뼈 방향으로 계산한 수동 보정과 자동 추적을 비교하고 반투명 홍채, 렌즈, 입선, 머리 광택을 확인했습니다. |
 | 시퀀서와 MRQ | 카메라 이동, 태양 회전, 표정과 동작을 담은 8초 시퀀스를 1280×720, 24 fps로 렌더링했습니다. 총 192프레임을 출력했습니다. 이때는 동작 변환에서 다리가 움직이지 않았고, 이후 `create_motion_scene.py`를 고쳤습니다. |
 | Win64 Development | 맵 8개를 포함해 총 947개 패키지를 쿠킹했습니다. 쿠킹 오류와 경고는 각각 0건이었습니다. 패키지 실행 파일에서 1.2 정지·동작 맵을 열고 시퀀스 재생과 두 장면의 캡처를 확인했습니다. |
-| **1.3** · Python | 모의 API를 포함한 소스 단위 테스트 18개가 통과했습니다. |
+| **1.3.1** · Python | 모의 API를 포함한 소스 단위 테스트 18개가 통과했습니다. |
 
 **이전 검증**에서 1.0의 독립 설치와 메뉴 3종, 실내 Lumen 간접광을 확인했습니다.
 검증용 VRM4U 패치를 적용한 환경에서 `AI.Toolsets.VRM4U` 테스트 11개가 통과했습니다.

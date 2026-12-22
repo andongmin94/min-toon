@@ -3,6 +3,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/Texture2D.h"
+#include "ImageCore.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshTypes.h"
@@ -110,6 +111,41 @@ void FindLipEdges(const FSkeletalMeshLODModel& LOD, const FSkelMeshSection& Sect
     if (Left > -Extent.X*0.035f || Right < Extent.X*0.035f) Lips.SetNum(Start);
 }
 
+TSet<int32> FindEyeBones(const FReferenceSkeleton& Skeleton)
+{
+    TSet<int32> Bones;
+    for (int32 I = 0; I < Skeleton.GetNum(); ++I)
+    {
+        const FString Name = Skeleton.GetBoneName(I).ToString().ToLower();
+        if (Name.EndsWith(TEXT("eye")) || Name.EndsWith(TEXT("eye_l")) ||
+            Name.EndsWith(TEXT("eye_r")) || Name.EndsWith(TEXT("目")) ||
+            Name.EndsWith(TEXT("眼")) || Name.EndsWith(TEXT("눈"))) Bones.Add(I);
+    }
+    return Bones;
+}
+
+FBox3f FaceBounds(const FSkeletalMeshLODModel& LOD, int32 Slot)
+{
+    FBox3f Bounds(ForceInit);
+    for (const auto& Section : LOD.Sections)
+        if (Section.MaterialIndex == Slot)
+            for (const auto& V : Section.SoftVertices) Bounds += V.Position;
+    if (!Bounds.IsValid) return Bounds;
+    // Merged neck and collar geometry must not set the chin height.
+    FBox3f Front(ForceInit);
+    const float NearFace = Bounds.Max.Y - Bounds.GetSize().Y*0.26f;
+    for (const auto& Section : LOD.Sections)
+        if (Section.MaterialIndex == Slot)
+            for (const auto& V : Section.SoftVertices)
+                if (V.Position.Y >= NearFace) Front += V.Position;
+    if (Front.IsValid && Front.GetSize().Z > UE_SMALL_NUMBER)
+    {
+        Bounds.Min.Z = Front.Min.Z;
+        Bounds.Max.Z = Front.Max.Z;
+    }
+    return Bounds;
+}
+
 bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FColor>& Pixels, bool bIris)
 {
     const FSkeletalMeshModel* Model = Mesh->GetImportedModel();
@@ -119,18 +155,7 @@ bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FCo
 
     // Some exporters merge eye geometry, face skin and the mouth into one
     // material. Only vertices skinned to eye bones receive iris coordinates.
-    TSet<int32> EyeBones;
-    const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
-    if (!bIris)
-    {
-        for (int32 I = 0; I < Skeleton.GetNum(); ++I)
-        {
-            const FString Name = Skeleton.GetBoneName(I).ToString().ToLower();
-            if (Name.EndsWith(TEXT("eye")) || Name.EndsWith(TEXT("eye_l")) ||
-                Name.EndsWith(TEXT("eye_r")) || Name.EndsWith(TEXT("目")) ||
-                Name.EndsWith(TEXT("眼")) || Name.EndsWith(TEXT("눈"))) EyeBones.Add(I);
-        }
-    }
+    const TSet<int32> EyeBones = bIris ? TSet<int32>() : FindEyeBones(Mesh->GetRefSkeleton());
     const auto IsEye = [&](const FSkelMeshSection& Section, const FSoftSkinVertex& V)
     {
         const int32 Bone = V.InfluenceBones[0];
@@ -147,24 +172,8 @@ bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FCo
             if (IsEye(Section,V)) Eyes[V.Position.X >= 0.f] += V.Position;
         }
     }
+    if (!bIris) Bounds = FaceBounds(LOD, Slot);
     if (!Bounds.IsValid) return false;
-    if (!bIris)
-    {
-        // Merged neck and collar geometry must not set the chin height.
-        FBox3f Front(ForceInit);
-        const float NearFace = Bounds.Max.Y - Bounds.GetSize().Y*0.26f;
-        for (const auto& Section : LOD.Sections)
-        {
-            if (Section.MaterialIndex != Slot) continue;
-            for (const auto& V : Section.SoftVertices)
-                if (V.Position.Y >= NearFace) Front += V.Position;
-        }
-        if (Front.IsValid && Front.GetSize().Z > UE_SMALL_NUMBER)
-        {
-            Bounds.Min.Z = Front.Min.Z;
-            Bounds.Max.Z = Front.Max.Z;
-        }
-    }
     const FVector3f Extent = Bounds.GetSize();
     if (Extent.X < UE_SMALL_NUMBER || Extent.Z < UE_SMALL_NUMBER) return false;
     const bool bPair = Eyes[0].IsValid && Eyes[1].IsValid && Eyes[1].Min.X - Eyes[0].Max.X > Extent.X * 0.1f;
@@ -252,6 +261,65 @@ bool RasterizeFace(const USkeletalMesh* Mesh, int32 Slot, int32 Size, TArray<FCo
     for (FColor& Pixel : Pixels) if (!Pixel.A) Pixel = FColor(128,128,0);
     return true;
 }
+}
+
+FVector2f MinToon::EyeShadowLimits(const USkeletalMesh* Mesh, int32 FaceSlot, const TSet<int32>& EyeSlots, UTexture2D* Authored)
+{
+    const FSkeletalMeshModel* Model = Mesh->GetImportedModel();
+    if (!Model || Model->LODModels.IsEmpty()) return FVector2f::ZeroVector;
+    const FSkeletalMeshLODModel& LOD = Model->LODModels[0];
+    const TSet<int32> Bones = FindEyeBones(Mesh->GetRefSkeleton());
+    const auto IsEye = [&](const FSkelMeshSection& Section, const FSoftSkinVertex& V)
+    {
+        if (!EyeSlots.IsEmpty()) return EyeSlots.Contains(Section.MaterialIndex);
+        const int32 Bone = V.InfluenceBones[0];
+        return Section.MaterialIndex == FaceSlot && Section.BoneMap.IsValidIndex(Bone) && Bones.Contains(Section.BoneMap[Bone]);
+    };
+    const auto Fold = [](const FVector3f& P) { return FVector3f(FMath::Abs(P.X), P.Y, P.Z); };
+    FBox3f Eye(ForceInit);
+    for (const auto& Section : LOD.Sections)
+        for (const auto& V : Section.SoftVertices)
+            if (IsEye(Section, V)) Eye += Fold(V.Position);
+    const FBox3f Face = FaceBounds(LOD, FaceSlot);
+    if (!Eye.IsValid || !Face.IsValid) return FVector2f::ZeroVector;
+
+    FImage Image;
+    if (Authored)
+    {
+        if (!Authored->Source.GetMipImage(Image, 0)) return FVector2f::ZeroVector;
+        // Keep the stored bytes. The shader undoes the sRGB decode of these maps as well.
+        Image.ChangeFormat(ERawImageFormat::BGRA8, Image.GammaSpace);
+    }
+    // The lid and socket above the pupil. Painted cheek highlights start below the eye.
+    const FVector3f Size = Eye.GetSize();
+    const FBox3f Socket(FVector3f(Eye.Min.X - Size.X*0.2f, Eye.Min.Y - Size.X*0.5f, Eye.GetCenter().Z),
+                        FVector3f(Eye.Max.X + Size.X*0.2f, Eye.Max.Y + Size.X*0.5f, Eye.Max.Z + Size.Z*0.5f));
+    const float Width = FMath::Min(Face.GetSize().X, Face.GetSize().Z);
+    TArray<float> Near, Far;
+    for (const auto& Section : LOD.Sections)
+    {
+        if (Section.MaterialIndex != FaceSlot) continue;
+        for (const auto& V : Section.SoftVertices)
+        {
+            if (IsEye(Section, V) || !Socket.IsInside(Fold(V.Position))) continue;
+            FColor C = FaceField(2.f * (V.Position.X - Face.GetCenter().X) / Width,
+                                 (V.Position.Z - Face.Min.Z) / Face.GetSize().Z);
+            if (Authored)
+            {
+                const int32 X = FMath::Clamp(FMath::FloorToInt(FMath::Frac(V.UVs[0].X) * Image.SizeX), 0, Image.SizeX-1);
+                const int32 Y = FMath::Clamp(FMath::FloorToInt(FMath::Frac(V.UVs[0].Y) * Image.SizeY), 0, Image.SizeY-1);
+                C = Image.AsBGRA8()[int64(Y)*Image.SizeX + X];
+            }
+            FVector2f Limit(C.R / 255.f, C.G / 255.f);
+            if (Authored && Authored->SRGB) Limit = FVector2f(0.5f + 0.5f*(Limit.X-Limit.Y), 0.5f + 0.5f*(Limit.Y-Limit.X));
+            Near.Add(V.Position.X >= 0.f ? Limit.X : Limit.Y);
+            Far.Add(V.Position.X >= 0.f ? Limit.Y : Limit.X);
+        }
+    }
+    if (Near.IsEmpty()) return FVector2f::ZeroVector;
+    Near.Sort();
+    Far.Sort();
+    return FVector2f(Near[Near.Num()/2], Far[Far.Num()/2]);
 }
 
 UTexture2D* MinToon::CreateFaceMask(const FString& Folder, const FString& Name, const USkeletalMesh* Mesh,

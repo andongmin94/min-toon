@@ -1,7 +1,7 @@
 {
   "FileVersion": 3,
-  "Version": 6,
-  "VersionName": "1.3.0",
+  "Version": 7,
+  "VersionName": "1.3.1",
   "FriendlyName": "MinToon (민툰)",
   "Description": "Author Substrate toon materials, face shadow maps, outlines and lighting in Unreal Engine 5.9.",
   "Category": "Rendering",

@@ -7,7 +7,7 @@ public class MinToonEditor : ModuleRules
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine" });
         PrivateDependencyModuleNames.AddRange(new[] {
-            "AssetTools", "AssetRegistry", "UnrealEd", "MaterialEditor", "ToolMenus", "Slate", "SlateCore"
+            "AssetTools", "AssetRegistry", "ImageCore", "UnrealEd", "MaterialEditor", "ToolMenus", "Slate", "SlateCore"
         });
     }
 }
